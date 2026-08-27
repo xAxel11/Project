@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Authoring tool for assets/levels/kestrel.txt.
+
+The game only ever reads the generated text file - this script exists so the
+mansion's geometry (walls, doors, vent run, flooded scullery) is described once,
+in coordinates, instead of being counted out by hand in a text editor.
+
+    python3 tools/build_kestrel.py
+"""
+import os
+
+W, H = 64, 38
+VOID = ' '
+
+tiles = [[VOID] * W for _ in range(H)]
+props = [[' '] * W for _ in range(H)]
+
+
+def rect(grid, x0, y0, x1, y1, ch):
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            if 0 <= x < W and 0 <= y < H:
+                grid[y][x] = ch
+
+
+def box(grid, x0, y0, x1, y1, ch):
+    for x in range(x0, x1 + 1):
+        grid[y0][x] = ch
+        grid[y1][x] = ch
+    for y in range(y0, y1 + 1):
+        grid[y][x0] = ch
+        grid[y][x1] = ch
+
+
+def put(grid, x, y, ch):
+    grid[y][x] = ch
+
+
+# ---------------------------------------------------------------- the grounds
+rect(tiles, 0, 0, W - 1, H - 1, '#')          # perimeter wall
+rect(tiles, 1, 1, W - 2, H - 2, '"')          # lawn
+rect(tiles, 5, 32, 57, 33, ':')               # the drive
+rect(tiles, 32, 31, 34, 36, ':')              # approach to the front steps
+rect(tiles, 29, 3, 33, 5, 'w')                # fountain
+
+# ----------------------------------------------------------------- the house
+box(tiles, 10, 7, 53, 30, '#')
+rect(tiles, 11, 8, 52, 29, '.')
+
+# internal walls
+rect(tiles, 11, 17, 52, 17, '#')              # north wing / corridor
+rect(tiles, 11, 21, 52, 21, '#')              # corridor / south wing
+rect(tiles, 26, 8, 26, 16, '#')               # study | guard room
+rect(tiles, 39, 8, 39, 16, '#')               # guard room | pantry
+rect(tiles, 28, 22, 28, 29, '#')              # ballroom | foyer
+rect(tiles, 41, 22, 41, 29, '#')              # foyer | kitchen
+
+# room floors
+rect(tiles, 11, 8, 25, 16, ',')               # study - carpet, silent
+rect(tiles, 27, 8, 38, 16, '~')               # guard room - creaking boards
+rect(tiles, 40, 8, 52, 16, '.')               # pantry
+rect(tiles, 11, 22, 27, 29, '~')              # ballroom - boards, and it burns
+rect(tiles, 29, 22, 40, 29, ',')              # foyer
+rect(tiles, 42, 22, 52, 29, '.')              # kitchen
+
+# doors
+put(tiles, 18, 17, '%')                       # study, locked
+put(tiles, 33, 17, '+')                       # guard room
+put(tiles, 46, 17, '+')                       # pantry
+put(tiles, 20, 21, '/')                       # ballroom, standing open
+put(tiles, 34, 21, '+')                       # foyer
+put(tiles, 47, 21, '+')                       # kitchen
+put(tiles, 34, 30, '%')                       # front door, locked
+put(tiles, 44, 30, '+')                       # servants' door - the soft way in
+
+# windows
+put(tiles, 10, 24, '=')
+put(tiles, 10, 27, '=')
+put(tiles, 15, 7, '=')
+put(tiles, 21, 7, '=')
+put(tiles, 53, 25, '=')
+
+# curtains along the ballroom's west wall
+rect(tiles, 11, 23, 11, 28, 'C')
+
+# service duct: garden -> pantry -> all the way west into the study
+put(tiles, 50, 7, 'v')
+rect(tiles, 13, 8, 50, 8, 'v')
+
+# flooded scullery, and the mains that can charge it
+rect(tiles, 44, 26, 50, 28, 'w')
+
+# furniture
+for x, y in [(14, 11), (15, 11), (16, 11), (21, 13), (22, 13),
+             (30, 10), (31, 10), (35, 14),
+             (31, 24), (38, 26), (33, 28),
+             (43, 23), (49, 23)]:
+    put(tiles, x, y, 'T')
+
+# ------------------------------------------------------------------ overlays
+put(props, 32, 34, '@')                       # you start on the drive
+put(props, 32, 37, 'X')                       # south gate
+put(props, 0, 18, 'X')                        # west gate
+put(props, 23, 11, '$')                       # the Ledger
+
+put(props, 50, 12, 'k')                       # lockpicks, in the pantry
+put(props, 43, 28, 'f')                       # oil flask, kitchen
+put(props, 14, 25, 'b')                       # bottle, ballroom
+put(props, 30, 33, 'b')                       # bottle, drive
+put(props, 33, 25, 'c')                       # candle, foyer
+
+for x, y in [(20, 19), (32, 19), (45, 19),    # corridor
+             (34, 24), (38, 27),              # foyer
+             (32, 12),                        # guard room
+             (16, 14),                        # study
+             (46, 23),                        # kitchen
+             (31, 6), (8, 32), (56, 32)]:     # grounds
+    put(props, x, y, 'L')
+
+put(props, 28, 20, 'S')                       # corridor lights
+put(props, 33, 16, 'S')                       # guard room lights
+put(props, 30, 22, 'S')                       # foyer lights
+put(props, 44, 25, 'P')                       # mains panel, next to the water
+
+GUARDS = """Halloran 20 19 : 13 19 ; 50 19 ; 33 19
+Pike 32 12 : 30 12 ; 37 10 ; 33 18 ; 46 12
+Mott 34 26 : 34 26 ; 16 26 ; 34 26 ; 48 24
+Vane 14 10 : 14 10 ; 23 15 ; 13 15
+Rennick 30 33 : 30 33 ; 56 33 ; 56 5 ; 34 3 ; 6 5 ; 6 33"""
+
+HEADER = """; Ashgate - The Kestrel Job
+; Generated by tools/build_kestrel.py, but it is just text: edit it and press F5 in game.
+;
+; map layer   # wall  . stone  , carpet  ~ boards  " lawn  : gravel  w water
+;             o oil   C curtain  T furniture  = window  _ broken window
+;             + door  / open door  % locked door  v duct  a ash
+; props layer @ start  X exit  $ ledger  L lamp  S switch  P mains panel
+;             b bottle  f oil flask  k lockpicks  c candle
+name: The Kestrel Mansion
+brief: Take the Ledger from the study. Leave by any exit.
+"""
+
+
+def render(grid):
+    return "\n".join("".join(row).rstrip() for row in grid)
+
+
+out = HEADER + "\nmap:\n" + render(tiles) + "\n\nprops:\n" + render(props) + "\n\nguards:\n" + GUARDS + "\n"
+
+path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                    "assets", "levels", "kestrel.txt")
+with open(path, "w") as f:
+    f.write(out)
+print("wrote", path, "-", H, "rows x", W, "cols")
