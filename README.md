@@ -1,137 +1,142 @@
-# ASHGATE — *The Kestrel Job*
+# THREE WAY SPLIT
 
-A top-down immersive sim for Windows, in C# on raylib. One dense block of a
-rotten city, simulated properly: light, sound, fire, water and current all
-interact, guards have senses and memory rather than scripts, and every
-objective has more solutions than were authored for it.
+A third-person open-city crime game in C. You and two crew — **Rook** on the
+door, **Dice** behind the wheel — take Ashgate apart one job at a time. The
+money splits three ways, everybody keeps count, and somebody stops agreeing
+with the arithmetic.
 
-This repository is the **vertical slice**: one mansion, five guards, one
-Ledger, and every system the full game would be built out of.
+Written in C99 against raylib and OpenGL 3.3, so it runs on any NVIDIA card
+from roughly a GTX 600 onward (and on AMD and Intel too — nothing here is
+vendor-specific).
 
-```
-    Take the Ledger from the study. Leave by any exit. How is up to you.
-```
+![night city](docs/street.png)
 
 ## Build
 
-Requires the [.NET 8 SDK](https://dotnet.microsoft.com/download) or newer.
-
-```powershell
-# play it while iterating
-dotnet run
-
-# one self-contained Ashgate.exe, no .NET install needed to run it
-dotnet publish -c Release -r win-x64
+```bat
+build.bat
 ```
 
-The published binary lands in
-`bin\Release\net8.0\win-x64\publish\Ashgate.exe`, with `assets\` beside it.
+That is the whole thing. It finds your compiler (MinGW-w64 `gcc` or MSVC
+`cl`), downloads raylib once into `vendor\`, generates `gang.wad`, compiles the
+game, and leaves you with:
 
-NativeAOT (`<PublishAot>`) needs the **Desktop development with C++** workload
-from the Visual Studio Build Tools. If you would rather not install that, this
-still gives you a single file:
-
-```powershell
-dotnet publish -c Release -r win-x64 --self-contained true `
-  -p:PublishAot=false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
 ```
+build\ThreeWaySplit.exe
+build\gang.wad
+```
+
+Run the exe from `build\` so it finds the wad beside it. On Linux or macOS,
+`./build.sh` does the same.
+
+If you have no compiler: [w64devkit](https://github.com/skeeto/w64devkit/releases)
+is a 70 MB unzip-and-go MinGW, or `pacman -S mingw-w64-x86_64-gcc` under MSYS2.
 
 ## Controls
 
 | | |
 |---|---|
-| `WASD` | move |
-| `Shift` | run — fast, and loud |
-| `Ctrl` / `C` | crouch — slow, quiet, fits in ducts, hides behind furniture |
-| mouse | look / aim |
-| `E` | interact: doors, switches, lamps, windows, pickups. Hold to pick a lock |
-| `F` | takedown from behind — then `F` again to grab and drag the body |
-| `LMB` | throw the selected item |
-| `Q` / `1`–`5` | select kit |
-| `R` restart · `Esc` pause · `F3` debug · `F5` reload the level from disk |
+| `WASD` | move / drive |
+| `SHIFT` | run |
+| mouse | look and aim |
+| `LMB` | fire, `RMB` aim, `R` reload |
+| `F` | get in or out of the nearest car |
+| `E` | take a job, loot, enter the gun shop |
+| `1`–`5` | weapons, `H` field kit |
+| `SPACE` | handbrake |
+| `TAB` pause, `F3` debug overlay |
 
-## What is actually simulated
+## What is in the box
 
-Nothing here is a scripted set piece. Each system is small; the game is what
-happens where they meet.
+**A city, not a backdrop.** 7×7 blocks of Ashgate: 182 buildings, roads with
+lane markings, parks, parking lots, sidewalks, 300-odd pieces of street
+furniture, and nine landmarks the story actually uses — the hideout, the gun
+shop, the corner store, the garage, the docks, the Vashti stash house, the
+Coleridge Bank and Mrs Calloway's office. Merged into one mesh per material,
+so the whole city is about six draw calls.
 
-- **Light.** Every lamp, candle and burning tile writes into a light grid with
-  real line of sight. A guard's eye range is scaled by the light *on you* — in
-  an unlit room they can be three tiles away and see nothing.
-- **Sound.** Footsteps carry a loudness set by your stance and the floor:
-  carpet is silent, boards creak, gravel and standing water are terrible.
-  Every noise is an event that attenuates with distance and is eaten by walls.
-- **Guard minds.** Sight cone plus hearing plus a single remembered point.
-  Patrol → investigate → search → alert, plus panic when the room is on fire.
-  They shout, and shouts are themselves noise events other guards hear. They
-  notice bodies, and a body in the dark is a body they walk past.
-- **Fire.** Boards, carpet, curtains and oil all carry fuel. Fire spreads tile
-  to tile, lights up rooms you wanted dark, burns the floor away into ash, and
-  turns a disciplined patrol into five people running.
-- **Water and current.** The scullery floods. The mains panel is on the wall
-  beside it. Throw the breaker and every connected puddle is lethal — to the
-  guard walking through it, and to you.
-- **Ways through.** Locked doors take picks and time. Windows break loudly.
-  The service duct fits a crouching thief and no guard alive.
+**Lighting that carries the whole look.** One GLSL 3.30 forward pass doing
+normal-mapped Blinn-Phong with up to 24 point lights chosen per frame from
+every streetlight, neon sign, lit doorway and moving headlight in range,
+plus exponential fog, an emissive channel for lit windows and neon, and a
+filmic shoulder so nothing clips to flat white.
 
-### Four ways into the study, none of them authored as "the" way
+**No art files.** Every texture is generated procedurally in `src/texgen.c` —
+asphalt with cracks and repair patches, brick in running bond with soot,
+rain-streaked concrete, office glass with individual lit windows, corrugated
+rusting metal, grass, marble, neon — each with a height field differentiated
+into a tangent-space normal map and a specular mask. They are baked into the
+wad at build time, not at startup.
 
-1. Find the pantry lockpicks, pick the study door, walk in.
-2. Crawl the north duct from the garden, straight over the guard room.
-3. Break a study window from the lawn — fast, and everyone hears it.
-4. Flood the scullery with current, or set the ballroom alight, and take the
-   study while the house deals with the emergency.
+**Nine boxes and no keyframes.** Every person in the city is a procedural rig
+posed from one phase value: walk and run cycles, counter-swinging arms, an aim
+pose that tracks where the gun actually points, recoil, a collapse when they
+go down, and a seated pose in cars. Same for the vehicles, which are assembled
+from parts with steering front wheels and rolling tyres.
 
-You are scored on how you left: **GHOST** (nobody saw you, nobody was touched)
-down through **SHADOW**, **PROWLER**, **ARSONIST**, **BUTCHER**.
+**A crew with opinions.** Rook and Dice follow you, take cover angles, pick
+their own targets and shout when they are hit. Both carry a loyalty value that
+moves with what you do — jobs completed, whether you leave them bleeding,
+whether you shoot them yourself, and what you say to Dice when he asks for
+forty percent.
+
+**Betrayal that is actually branching.** Mission five is a question. Mission
+six is the answer: if Dice's loyalty is low when the vault opens, he takes the
+money and turns his gun on you. If it is not, then it was never Dice — it was
+Calloway, and the police know the route. Missions seven and eight play out
+differently depending on which, and the ending text is different again.
+
+**The rest of the GTA furniture.** Wanted level from one to five stars with
+cops that escalate and lose interest when nobody has eyes on you, civilians
+who scatter at gunfire, buyable weapons and armour at Ammu-Nation, drivable
+traffic, a minimap, and money you can lose.
+
+## The WAD
+
+Everything the game loads is one id-style archive — 12-byte header, lump
+directory at the tail — built by `tools/makewad.c`:
+
+```
+gang.wad   26 lumps, 5.6 MB
+  T_ASPHLT N_ASPHLT  T_BRICK N_BRICK  T_FACADE N_FACADE  ... 11 materials
+  CITYDAT            182 buildings, 308 props, 9 landmarks
+  CITYBLK            block types
+  STORY              the script below
+  WEAPONS            the weapon table
+```
+
+`tools/storydata.c` holds the script as plain text — missions, objectives and
+every line of dialogue — so the writing can be changed without touching the
+engine:
+
+```
+MISSION m5
+TITLE The Cut
+BRIEF Dice wants a word about the arithmetic.
+OBJ goto HIDEOUT Hear Dice out at the hideout
+SAY dice Forty. I want forty percent. You two can argue over the rest.
+SAY rook Or you could want a third, like a man who can count.
+```
 
 ## Layout
 
 ```
-src/Core/      maths and the colour vocabulary
-src/World/     tile table, the level grid, the level file parser
-src/Sim/       noise, light, fire, mains power, A*
-src/Entities/  player, guards, props, thrown objects
-src/Render/    world renderer and HUD
-src/Game.cs    world state, objectives, scoring
-assets/levels/ the mansion, as plain text
-tools/         the level generator and a validator
+src/main.c      window, loading screen, state machine
+src/game.c      world state, input, camera, combat resolution, the heat
+src/actor.c     the procedural rig, animation, and the AI that uses it
+src/vehicle.c   driving, entering, cop cars
+src/mission.c   story parsing, objectives, the betrayal branch
+src/city.c      wad loading, geometry batching, collision grid
+src/render.c    shaders, lights, mesh builder, the night sky
+src/texgen.c    every texture in the game
+src/ui.c        HUD, minimap, shop, dialogue, loading screen
+tools/makewad.c builds gang.wad
 ```
 
-## Levels are plain text
+## Notes
 
-`assets/levels/kestrel.txt` has three sections — a terrain layer, a props
-overlay, and guard posts with patrol routes:
+`--shots <dir>` runs a scripted sequence and writes screenshots; it is how the
+renderer gets checked without a human at the keyboard.
 
-```
-map:
-###+###          # wall  . stone  , carpet  ~ boards  " lawn  : gravel
-#,,,,,#          w water  o oil  C curtain  T furniture  = window
-###v###          + door  / open door  % locked door  v duct
-props:
-   $             @ start  X exit  $ ledger  L lamp  S switch  P mains
-guards:
-Vane 14 10 : 14 10 ; 23 15 ; 13 15
-```
-
-Edit it and press `F5` in game — the level reloads live. Two helper scripts:
-
-```bash
-python3 tools/build_kestrel.py                      # regenerate the mansion
-python3 tools/check_level.py assets/levels/kestrel.txt   # verify it is playable
-```
-
-The validator checks that the Ledger and an exit are reachable with no tools,
-that every guard can actually walk its own patrol, and that nothing is buried
-inside a wall.
-
-## Status
-
-Vertical slice. Everything described above is implemented and the level passes
-validation, but it was written in an environment with no .NET SDK available, so
-it has not yet been through a compiler — expect to fix a trivial nit or two on
-the first `dotnet run`.
-
-Next, in order: a second block with a different security model, audio, guard
-formations that actually sweep a building, and letting water flow rather than
-sit where it was authored.
+Bring your own compiler and about ninety seconds. Everything else builds
+itself.
