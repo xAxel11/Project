@@ -230,6 +230,11 @@ void world_populate(World *w)
     w->cube = mb_finish(&mb);
     w->limb  = rnd_make_limb(8, 0.74f);
     w->trunk = rnd_make_limb(8, 0.96f);
+    w->disc  = rnd_make_limb(14, 1.0f);      // flattened into a contact shadow
+
+    // shadows blend, so they use raylib's default shader rather than ours
+    w->shadow_mat = LoadMaterialDefault();
+    w->shadow_mat.maps[MATERIAL_MAP_DIFFUSE].color = (Color){ 0, 0, 0, 120 };
 
     Image white = GenImageColor(4, 4, WHITE);
     Texture2D flat_albedo = LoadTextureFromImage(white);
@@ -299,6 +304,7 @@ void world_shutdown(World *w)
     if (w->cube.vertexCount) UnloadMesh(w->cube);
     if (w->limb.vertexCount) UnloadMesh(w->limb);
     if (w->trunk.vertexCount) UnloadMesh(w->trunk);
+    if (w->disc.vertexCount) UnloadMesh(w->disc);
     city_unload(&w->city);
 }
 
@@ -519,6 +525,8 @@ static void update_wanted(World *w, float dt)
     }
 }
 
+static float Util_angle_of(Vector3 d){ return atan2f(d.x, d.z); }
+
 // ================================================================== bullets
 
 void actor_kill(World *w, int idx, int by_player_gang)
@@ -608,6 +616,7 @@ static void update_bullets(World *w, float dt)
             float dmg = b->damage;
             Vector3 impact = Vector3Add(b->pos, Vector3Scale(Vector3Subtract(next, b->pos), hit_t));
             if (impact.y > ac->pos.y + 1.55f) dmg *= 2.4f;      // head
+            w->actors[hit].death_yaw = Util_angle_of(b->dir);
             damage_actor(w, hit, dmg, b->from_player_gang);
             spawn_particles(w, impact, Vector3Negate(b->dir), 5, 2);
             snd_play_at(SFX_FLESH, impact, 0.8f, frandrange(0.9f, 1.1f));
@@ -780,6 +789,43 @@ void world_update(World *w, float dt)
 
 // ====================================================================== draw
 
+// Cheap contact shadows. Not a shadow map, but it stops everything looking
+// like it is hovering a centimetre off the pavement.
+static void draw_shadow(World *w, Vector3 pos, float rx, float rz, float alpha)
+{
+    Material mat = w->shadow_mat;
+    mat.maps[MATERIAL_MAP_DIFFUSE].color = (Color){ 0, 0, 0, (unsigned char)(alpha * 255.0f) };
+    // the ground layers run from y=0 (road) to y=0.08 (grass), so sit above them
+    Matrix m = MatrixScale(rx * 2.0f, 0.02f, rz * 2.0f);
+    m = MatrixMultiply(m, MatrixTranslate(pos.x, 0.14f, pos.z));
+    DrawMesh(w->disc, mat, m);
+}
+
+static void draw_all_shadows(World *w)
+{
+    for (int i = 0; i < MAX_ACTORS; i++) {
+        Actor *a = &w->actors[i];
+        if (!a->used || a->vehicle >= 0) continue;
+        float d = v3_dist_flat(a->pos, w->cam.position);
+        if (d > 70.0f) continue;
+        float g = (a->build_g > 0.01f) ? a->build_g : 1.0f;
+        float spread = (a->pose == POSE_DOWN) ? 0.85f : 0.42f * g;
+        draw_shadow(w, a->pos, spread, spread * (a->pose == POSE_DOWN ? 1.5f : 1.0f),
+                    0.42f * fclampf(1.0f - d / 70.0f, 0.15f, 1.0f));
+    }
+    for (int i = 0; i < MAX_VEHICLES; i++) {
+        Vehicle *v = &w->vehicles[i];
+        if (!v->used) continue;
+        float d = v3_dist_flat(v->pos, w->cam.position);
+        if (d > 90.0f) continue;
+        // roughly the car's footprint, turned with it
+        float c = fabsf(cosf(v->yaw)), sn = fabsf(sinf(v->yaw));
+        float rx = 1.05f * c + 2.3f * sn;
+        float rz = 2.3f * c + 1.05f * sn;
+        draw_shadow(w, v->pos, rx, rz, 0.45f * fclampf(1.0f - d / 90.0f, 0.15f, 1.0f));
+    }
+}
+
 static void draw_particles(World *w)
 {
     for (int i = 0; i < MAX_PARTICLES; i++) {
@@ -833,6 +879,7 @@ void world_draw(World *w)
     rnd_upload(w->cam.position, w->time);
 
     city_draw(&w->city);
+    draw_all_shadows(w);
 
     for (int i = 0; i < MAX_VEHICLES; i++)
         if (w->vehicles[i].used && v3_dist_flat(w->vehicles[i].pos, w->cam.position) < 190.0f)

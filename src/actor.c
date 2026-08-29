@@ -55,6 +55,46 @@ static Matrix descend(Matrix frame, float len, float pitch)
     return MatrixMultiply(m, frame);
 }
 
+// Each weapon gets its own shape in the hand: you can tell what someone is
+// carrying from across the street.
+static void gun_part(World *w, Matrix hand, Vector3 off, Vector3 size, float pitch, Color col)
+{
+    Matrix m = MatrixScale(size.x, size.y, size.z);
+    if (pitch != 0.0f) m = MatrixMultiply(m, MatrixRotateX(pitch));
+    m = MatrixMultiply(m, MatrixTranslate(off.x, off.y, off.z));
+    m = MatrixMultiply(m, hand);
+    Material mat = w->mat_leather;
+    mat.maps[MATERIAL_MAP_DIFFUSE].color = col;
+    DrawMesh(w->cube, mat, m);
+}
+
+static void draw_weapon(World *w, Matrix hand, const char *id)
+{
+    Color steel = (Color){ 44, 46, 52, 255 };
+    Color dark  = (Color){ 28, 29, 34, 255 };
+    Color wood  = (Color){ 104, 68, 40, 255 };
+
+    if (id[0] == 's' && id[1] == 'm') {            // smg
+        gun_part(w, hand, v3(0, 0, 0.06f),    v3(0.070f, 0.115f, 0.30f), 0, steel);
+        gun_part(w, hand, v3(0, -0.11f, 0.02f), v3(0.048f, 0.19f, 0.06f), 0.20f, dark);   // magazine
+        gun_part(w, hand, v3(0, 0.005f, 0.27f), v3(0.038f, 0.038f, 0.18f), 0, dark);      // barrel
+        gun_part(w, hand, v3(0, -0.01f, -0.15f), v3(0.045f, 0.065f, 0.16f), 0, dark);     // stock
+    } else if (id[0] == 's' && id[1] == 'h') {     // shotgun
+        gun_part(w, hand, v3(0, 0.01f, 0.20f),  v3(0.052f, 0.058f, 0.58f), 0, steel);
+        gun_part(w, hand, v3(0, -0.05f, 0.18f), v3(0.062f, 0.055f, 0.16f), 0, dark);      // pump
+        gun_part(w, hand, v3(0, -0.02f, -0.16f), v3(0.058f, 0.10f, 0.28f), 0.10f, wood);  // stock
+    } else if (id[0] == 'r') {                     // rifle
+        gun_part(w, hand, v3(0, 0, 0.10f),      v3(0.066f, 0.105f, 0.36f), 0, steel);
+        gun_part(w, hand, v3(0, 0.005f, 0.40f), v3(0.040f, 0.040f, 0.34f), 0, dark);      // barrel
+        gun_part(w, hand, v3(0, -0.11f, 0.04f), v3(0.046f, 0.20f, 0.07f), 0.30f, dark);   // magazine
+        gun_part(w, hand, v3(0, -0.02f, -0.18f), v3(0.055f, 0.095f, 0.22f), 0, dark);     // stock
+        gun_part(w, hand, v3(0, 0.085f, 0.12f), v3(0.042f, 0.042f, 0.17f), 0, steel);     // optic
+    } else {                                       // pistol
+        gun_part(w, hand, v3(0, 0, 0.05f),      v3(0.055f, 0.085f, 0.24f), 0, steel);
+        gun_part(w, hand, v3(0, -0.09f, -0.04f), v3(0.050f, 0.135f, 0.075f), 0.28f, dark);
+    }
+}
+
 static void draw_arm(World *w, Matrix body, Vector3 shoulder, float pitch, float roll,
                      float elbow, Material sleeve, Color sleeve_col, Color skin, float thick)
 {
@@ -112,6 +152,7 @@ void actor_animate(Actor *a, float dt)
     a->lean = flerpf(a->lean, target_lean, fminf2(1.0f, dt * 6.0f));
     a->bob  = fabsf(sinf(a->anim_phase)) * (a->pose == POSE_RUN ? 0.07f : 0.035f);
 
+    a->idle_t += dt;
     if (a->recoil > 0.0f) a->recoil = fmaxf2(0.0f, a->recoil - dt * 5.5f);
     if (a->flash_t > 0.0f) a->flash_t -= dt;
     if (a->hurt_t > 0.0f) a->hurt_t -= dt;
@@ -132,10 +173,19 @@ void actor_draw(World *w, const Actor *a)
 
     Matrix body = MatrixRotateY(-a->yaw);
     if (collapse > 0.001f) {
-        body = MatrixMultiply(MatrixRotateX(collapse * PI * 0.5f), body);
+        // fall away from whatever hit you, not always forwards
+        float rel = wrap_pi(a->death_yaw - a->yaw);
+        Matrix fall = MatrixRotateY(rel);
+        fall = MatrixMultiply(fall, MatrixRotateX(collapse * PI * 0.5f));
+        fall = MatrixMultiply(fall, MatrixRotateY(-rel));
+        body = MatrixMultiply(fall, body);
         body_y = a->pos.y + 0.20f * collapse;
     } else {
-        body = MatrixMultiply(MatrixRotateX(-a->lean * 0.5f), body);
+        // breathing, plus a flinch when hit
+        float breath = sinf(a->idle_t * 1.7f) * 0.016f;
+        float flinch = fclampf(a->hurt_t * 2.2f, 0.0f, 1.0f) * 0.30f;
+        body = MatrixMultiply(MatrixRotateX(-a->lean * 0.5f + flinch), body);
+        body_y += breath * (1.0f - fminf2(1.0f, sqrtf(a->vel.x * a->vel.x + a->vel.z * a->vel.z)));
     }
     body = MatrixMultiply(body, MatrixTranslate(a->pos.x, body_y, a->pos.z));
 
@@ -261,6 +311,16 @@ void actor_draw(World *w, const Actor *a)
     float le = flerpf(0.28f, 0.65f, aiming);
     if (sitting) { rp = -1.15f; lp = -1.15f; rr = 0.30f; lr = -0.30f; re = le = 0.85f; }
 
+    // reloading: the support hand drops to the magazine and comes back up
+    if (a->reload_t > 0.0f) {
+        float k = 1.0f - fclampf(a->reload_t / 1.9f, 0.0f, 1.0f);
+        float dip = sinf(fclampf(k, 0.0f, 1.0f) * PI);
+        lp = flerpf(lp, -0.35f, dip);
+        lr = flerpf(lr, 0.55f, dip);
+        le = flerpf(le, 1.35f, dip);
+        rp = flerpf(rp, -1.15f, dip * 0.6f);
+    }
+
     float arm_thick = 1.12f + 0.45f * (G - 0.9f) + (bare_arms ? 0.06f : 0.0f);
 
     // deltoids, so the arm reads as joined to the body rather than pinned on
@@ -274,19 +334,12 @@ void actor_draw(World *w, const Actor *a)
 
     // ---- weapon
     if (a->weapon > 0 && collapse < 0.4f) {
-        float reach = aiming > 0.5f ? 0.56f : 0.26f;
-        float gy = aiming > 0.5f ? shoulder_y - 0.12f : shoulder_y - 0.46f;
-        Matrix gun = MatrixScale(0.075f, 0.115f, 0.40f);
-        gun = MatrixMultiply(gun, MatrixRotateX(aiming > 0.5f ? 0.0f : 1.0f));
-        gun = MatrixMultiply(gun, MatrixTranslate(arm_x, gy, reach));
-        gun = MatrixMultiply(gun, body);
-        Material mat = w->body_mat;
-        mat.maps[MATERIAL_MAP_DIFFUSE].color = (Color){ 38, 40, 46, 255 };
-        DrawMesh(w->cube, mat, gun);
-        Matrix grip = MatrixScale(0.06f, 0.13f, 0.07f);
-        grip = MatrixMultiply(grip, MatrixTranslate(arm_x, gy - 0.09f, reach - 0.11f));
-        grip = MatrixMultiply(grip, body);
-        DrawMesh(w->cube, mat, grip);
+        float reach = aiming > 0.5f ? 0.54f : 0.24f;
+        float gy = aiming > 0.5f ? shoulder_y - 0.12f : shoulder_y - 0.48f;
+        Matrix hand = MatrixRotateX(aiming > 0.5f ? -a->recoil * 0.22f : 1.0f);
+        hand = MatrixMultiply(hand, MatrixTranslate(arm_x, gy, reach));
+        hand = MatrixMultiply(hand, body);
+        draw_weapon(w, hand, weapon_get(a->weapon)->id);
     }
 
     // ---- muzzle flash

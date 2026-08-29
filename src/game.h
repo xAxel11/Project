@@ -55,6 +55,8 @@ typedef struct {
     int       headwear;    // 0 none, 1 cap, 2 beanie
     int       beard;       // 0 none, 1 stubble, 2 full
     Color     under;       // shirt showing under an open jacket
+    float     death_yaw;   // direction the shot came from, so they fall away from it
+    float     idle_t;      // breathing
 } Actor;
 
 enum { OUTFIT_JACKET = 0, OUTFIT_HOODIE, OUTFIT_VEST, OUTFIT_TANK, OUTFIT_COAT, OUTFIT_COUNT };
@@ -151,6 +153,8 @@ struct World {
     Material  body_mat;
     Material  flat_mat;
     Material  mat_skin, mat_denim, mat_leather, mat_cloth, mat_hair;
+    Material  shadow_mat;   // default shader, so it can blend
+    Mesh      disc;         // blob shadow
     int       debug;
 };
 
