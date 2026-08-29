@@ -30,6 +30,11 @@ typedef enum {
     TG_SHOP,          // ground floor plate glass, lit from inside
     TG_SIGN,          // illuminated sign board
     TG_AWNING,        // striped canvas
+    TG_SKIN,          // faces and hands
+    TG_DENIM,         // jeans
+    TG_LEATHER,       // jackets, vests, boots
+    TG_CLOTH,         // hoodies, shirts, canvas
+    TG_HAIR,          // hair and beards
     TG_COUNT
 } TexKind;
 

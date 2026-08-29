@@ -43,6 +43,13 @@ void mb_box_uv(MeshBuilder *mb, Vector3 centre, Vector3 size, float u_scale, flo
 void mb_box_yaw(MeshBuilder *mb, Vector3 centre, Vector3 size, float yaw, float uv_scale, Color col);
 Mesh mb_finish(MeshBuilder *mb);      // uploads to the GPU, frees the builder
 
+// A tapered prism occupying y in [-1, 0], radius 0.5 at the top. Limbs and
+// torsos built from these read as bodies rather than crates.
+Mesh rnd_make_limb(int sides, float bottom_scale);
+
+// Tiling factor applied to texture coordinates for the next draws.
+void rnd_set_uv_scale(float u, float v);
+
 // ---------------------------------------------------------------- renderer
 void     rnd_init(void);
 void     rnd_shutdown(void);

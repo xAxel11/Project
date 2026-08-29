@@ -446,6 +446,95 @@ static void gen_tile(TexImg *a, float *h, float *s, int size, unsigned seed)
     }
 }
 
+// ------------------------------------------------------- people and clothing
+
+static void gen_skin(TexImg *a, float *h, float *s, int size, unsigned seed)
+{
+    for (int y = 0; y < size; y++) {
+        for (int x = 0; x < size; x++) {
+            float fx = (float)x / (float)size, fy = (float)y / (float)size;
+            float pores = tfbm(fx * 60.0f, fy * 60.0f, 96, 3, seed);
+            float blotch = tfbm(fx * 7.0f, fy * 7.0f, 8, 3, seed + 13u);
+            float tone = 0.86f + pores * 0.10f + blotch * 0.08f;
+            set_px(a, x, y, tone, tone * 0.965f, tone * 0.935f, 0.0f);
+            h[y * size + x] = pores * 0.35f;
+            s[y * size + x] = 0.16f + blotch * 0.08f;
+        }
+    }
+}
+
+static void gen_denim(TexImg *a, float *h, float *s, int size, unsigned seed)
+{
+    for (int y = 0; y < size; y++) {
+        for (int x = 0; x < size; x++) {
+            float fx = (float)x / (float)size, fy = (float)y / (float)size;
+            // grain along the diagonal, from noise rather than a sine, so it
+            // does not moire when the texture is minified on a moving limb
+            float grain = tfbm((fx + fy) * 26.0f, (fx - fy) * 26.0f, 32, 3, seed);
+            float slub  = tfbm(fx * 9.0f, fy * 9.0f, 16, 3, seed + 17u);
+            float fade  = tfbm(fx * 2.5f, fy * 2.5f, 4, 2, seed + 31u);
+            float wear  = tclampf(fade * 1.8f - 0.9f, 0.0f, 1.0f);
+
+            float base = 0.88f + grain * 0.10f + slub * 0.06f;
+            base = tlerp(base, 1.16f, wear * 0.45f);
+            set_px(a, x, y, base * 0.84f, base * 0.93f, base * 1.12f, 0.0f);
+            h[y * size + x] = grain * 0.30f + slub * 0.12f;
+            s[y * size + x] = 0.09f;
+        }
+    }
+}
+
+static void gen_leather(TexImg *a, float *h, float *s, int size, unsigned seed)
+{
+    for (int y = 0; y < size; y++) {
+        for (int x = 0; x < size; x++) {
+            float fx = (float)x / (float)size, fy = (float)y / (float)size;
+            float grain = tfbm(fx * 34.0f, fy * 34.0f, 48, 4, seed);
+            float creases = fabsf(tfbm(fx * 9.0f, fy * 9.0f, 16, 3, seed + 7u) - 0.5f) * 2.0f;
+            float crease = tclampf(1.0f - creases * 12.0f, 0.0f, 1.0f);
+            float sheen = tfbm(fx * 3.0f, fy * 3.0f, 4, 2, seed + 19u);
+
+            float tone = 0.86f + grain * 0.12f - crease * 0.08f;
+            set_px(a, x, y, tone * 1.02f, tone * 0.98f, tone * 0.96f, 0.0f);
+            h[y * size + x] = grain * 0.28f - crease * 0.22f;
+            s[y * size + x] = 0.38f + sheen * 0.26f;      // leather catches the streetlights
+        }
+    }
+}
+
+static void gen_cloth(TexImg *a, float *h, float *s, int size, unsigned seed)
+{
+    for (int y = 0; y < size; y++) {
+        for (int x = 0; x < size; x++) {
+            float fx = (float)x / (float)size, fy = (float)y / (float)size;
+            float fuzz = tfbm(fx * 40.0f, fy * 40.0f, 48, 3, seed);
+            float nap  = tfbm(fx * 11.0f, fy * 11.0f, 16, 3, seed + 5u);
+            float soil = tclampf(tfbm(fx * 2.5f, fy * 2.5f, 4, 3, seed + 23u) * 1.5f - 0.8f, 0.0f, 1.0f);
+
+            float tone = 0.92f + fuzz * 0.07f + nap * 0.05f;
+            tone = tlerp(tone, 0.72f, soil * 0.35f);
+            set_px(a, x, y, tone, tone * 0.995f, tone * 0.985f, 0.0f);
+            h[y * size + x] = fuzz * 0.22f + nap * 0.10f;
+            s[y * size + x] = 0.06f;
+        }
+    }
+}
+
+static void gen_hair(TexImg *a, float *h, float *s, int size, unsigned seed)
+{
+    for (int y = 0; y < size; y++) {
+        for (int x = 0; x < size; x++) {
+            float fx = (float)x / (float)size, fy = (float)y / (float)size;
+            float strands = tfbm(fx * 80.0f, fy * 9.0f, 96, 3, seed);
+            float clump = tfbm(fx * 14.0f, fy * 5.0f, 16, 3, seed + 3u);
+            float tone = 0.62f + strands * 0.34f + clump * 0.18f;
+            set_px(a, x, y, tone, tone * 0.96f, tone * 0.92f, 0.0f);
+            h[y * size + x] = strands * 0.9f;
+            s[y * size + x] = 0.22f + clump * 0.2f;
+        }
+    }
+}
+
 // ------------------------------------------------------------------ builder
 
 TexMaterial tg_build(TexKind kind, int size, unsigned seed)
@@ -473,6 +562,11 @@ TexMaterial tg_build(TexKind kind, int size, unsigned seed)
         case TG_SHOP:     gen_shop(&m.albedo, h, s, size, seed);   strength = 2.0f; m.emissive = 1; break;
         case TG_SIGN:     gen_sign(&m.albedo, h, s, size, seed);   strength = 1.4f; m.emissive = 1; break;
         case TG_AWNING:   gen_awning(&m.albedo, h, s, size, seed); strength = 1.5f; break;
+        case TG_SKIN:     gen_skin(&m.albedo, h, s, size, seed);    strength = 0.5f; break;
+        case TG_DENIM:    gen_denim(&m.albedo, h, s, size, seed);   strength = 0.35f; break;
+        case TG_LEATHER:  gen_leather(&m.albedo, h, s, size, seed); strength = 0.60f; break;
+        case TG_CLOTH:    gen_cloth(&m.albedo, h, s, size, seed);   strength = 0.30f; break;
+        case TG_HAIR:     gen_hair(&m.albedo, h, s, size, seed);    strength = 1.3f; break;
         case TG_TILE:     gen_tile(&m.albedo, h, s, size, seed);     strength = 1.6f; break;
         default:          gen_concrete(&m.albedo, h, s, size, seed); break;
     }
@@ -492,12 +586,14 @@ void tg_free_material(TexMaterial *m)
 static const char *kAlbedoNames[TG_COUNT] = {
     "T_ASPHLT", "T_SIDEWK", "T_BRICK", "T_CONCRT", "T_FACADE",
     "T_ROOF",   "T_METAL",  "T_GRASS", "T_NEONR",  "T_NEONB", "T_NEONG",
-    "T_TILE",   "T_SHOP",   "T_SIGN",  "T_AWNING"
+    "T_TILE",   "T_SHOP",   "T_SIGN",  "T_AWNING",
+    "T_SKIN",   "T_DENIM",  "T_LEATH", "T_CLOTH", "T_HAIR"
 };
 static const char *kNormalNames[TG_COUNT] = {
     "N_ASPHLT", "N_SIDEWK", "N_BRICK", "N_CONCRT", "N_FACADE",
     "N_ROOF",   "N_METAL",  "N_GRASS", "N_NEONR",  "N_NEONB", "N_NEONG",
-    "N_TILE",   "N_SHOP",   "N_SIGN",  "N_AWNING"
+    "N_TILE",   "N_SHOP",   "N_SIGN",  "N_AWNING",
+    "N_SKIN",   "N_DENIM",  "N_LEATH", "N_CLOTH", "N_HAIR"
 };
 
 const char *tg_lump_name(TexKind kind){ return kAlbedoNames[(int)kind % TG_COUNT]; }

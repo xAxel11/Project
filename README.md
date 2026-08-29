@@ -10,6 +10,7 @@ from roughly a GTX 600 onward (and on AMD and Intel too — nothing here is
 vendor-specific).
 
 ![night city](docs/street.png)
+![the crew](docs/character.png)
 
 ## Build
 
@@ -73,13 +74,13 @@ that adds bloom, shapes contrast, cools the shadows while warming the
 highlights, and finishes with vignette, film grain and a touch of lens
 fringing at the edges.
 
-**No art files.** All fifteen materials are generated procedurally in
-`src/texgen.c` at 384×384 — asphalt with cracks and repair patches, brick in
+**No art files.** All twenty materials are generated procedurally in
+`src/texgen.c` — the world at 384×384, clothing at 192×192 — asphalt with cracks and repair patches, brick in
 running bond with soot, rain-streaked concrete, office glass with individual
 lit windows, plate-glass shopfronts with stock in silhouette, illuminated sign
 boards, striped awnings, corrugated rusting metal, grass, marble, neon in
-three colours — each with a height field differentiated into a tangent-space
-normal map and a specular mask. They are baked into the wad at build time,
+three colours, plus skin, denim, leather, cotton and hair — each with a height
+field differentiated into a tangent-space normal map and a specular mask. They are baked into the wad at build time,
 not at startup.
 
 **Streets, not car parks.** Buildings on a block's perimeter are pushed flush
@@ -90,14 +91,25 @@ air-conditioning boxes up the brickwork, fire escapes zig-zagging the taller
 blocks, and bin bags and crates against the frontage. Kerbstones, traffic
 signals and streetlights finish the edge.
 
-**Articulated, and no keyframes.** Every person is a procedural rig with real
-joints — shoulder, elbow, wrist, hip, knee, ankle — posed from a single phase
-value: walk and run cycles with knees that bend on the back swing,
-counter-swinging arms, a two-handed aim pose that tracks where the gun points,
-recoil, a collapse when they go down, and a seated pose in cars. They have
-collars, jacket hems, hands and shoes. Cars are built the same way: stepped
-body over a lower sill, raked windscreen, pillars between inset side glass,
-bumpers, and wheels that stand proud of the arches, steer and roll.
+**Articulated, and no keyframes.** Every person is a procedural rig built from
+tapered octagonal segments with real joints — shoulder, elbow, wrist, hip,
+knee, ankle — posed from a single phase value: walk and run cycles with knees
+that bend on the back swing, counter-swinging arms, a two-handed aim pose that
+tracks where the gun points, recoil, a collapse when they go down, and a
+seated pose in cars.
+
+**Nobody looks the same.** Each person rolls a build at spawn — height, girth
+and shoulder width, with roughly one in seven heavyset — and a wardrobe from
+five outfits: leather jacket over a visible shirt, hooded top, sleeveless vest
+and tank top with bare arms, or a long coat. On top of that: caps, beanies,
+stubble and full beards, and per-person colours. Clothing is drawn with real
+material textures — denim on the legs, leather or cotton on the torso, skin on
+the hands and face — so a crowd reads as a crowd. Rook is the heavyset bearded
+one in the vest; Dice is the wiry one in the hood.
+
+Cars are built the same way: a stepped body over a lower sill, raked
+windscreen and rear glass, pillars between inset side glass, bumpers, and
+wheels that stand proud of the arches, steer and roll.
 
 **A crew with opinions.** Rook and Dice follow you, take cover angles, pick
 their own targets and shout when they are hit. Both carry a loyalty value that

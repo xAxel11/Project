@@ -243,6 +243,8 @@ int main(int argc, char **argv)
                     g_world.cam_yaw = 0.6f;
                     p->alert = 1.0f;
                 }
+                if (g_frame >= 30 && g_frame < 52) { g_world.cam_dist = 2.9f; g_world.cam_pitch = 0.12f; }
+                if (g_frame == 52) { g_world.cam_dist = 6.4f; g_world.cam_pitch = 0.26f; }
                 if (g_frame == 60) {
                     // stage a firefight just up the street
                     Vector3 fwd = yaw_forward(g_world.cam_yaw);
@@ -297,7 +299,8 @@ int main(int argc, char **argv)
         EndDrawing();
 
         if (g_shots) {
-            if (g_frame == 50)  shot("01_street");
+            if (g_frame == 48)  shot("00_closeup");
+            if (g_frame == 58)  shot("01_street");
             if (g_frame == 120) shot("02_firefight");
             if (g_frame == 225) shot("03_driving");
             if (g_frame == 240) { g_world.state = GS_BRIEF; g_world.mission.phase = MR_BRIEF; g_world.dialogue_line = 0; }

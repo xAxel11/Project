@@ -146,6 +146,7 @@ static const char *kVertexShader =
 "uniform mat4 mvp;\n"
 "uniform mat4 matModel;\n"
 "uniform mat4 matNormal;\n"
+"uniform vec2 uvScale;\n"
 "out vec3 fragPosition;\n"
 "out vec2 fragTexCoord;\n"
 "out vec4 fragColor;\n"
@@ -153,7 +154,7 @@ static const char *kVertexShader =
 "void main()\n"
 "{\n"
 "    fragPosition = vec3(matModel * vec4(vertexPosition, 1.0));\n"
-"    fragTexCoord = vertexTexCoord;\n"
+"    fragTexCoord = vertexTexCoord * uvScale;\n"
 "    fragColor = vertexColor;\n"
 "    vec3 N = normalize(vec3(matNormal * vec4(vertexNormal, 0.0)));\n"
 "    vec3 T = normalize(vec3(matNormal * vec4(vertexTangent.xyz, 0.0)));\n"
@@ -256,7 +257,8 @@ static int       g_uploaded;
 
 static int u_viewPos, u_lightCount, u_lightPos, u_lightColour, u_lightParam;
 static int u_ambient, u_sunDir, u_sunColour, u_fogColour, u_fogDensity, u_emissive, u_time;
-static int u_reflect, u_screen, u_wetness;
+static int u_reflect, u_screen, u_wetness, u_uvscale;
+static Vector2 g_uv_scale = { 1.0f, 1.0f };
 
 static Vector3 g_fog = { 0.055f, 0.060f, 0.090f };
 static float   g_fog_density = 0.0085f;
@@ -290,6 +292,8 @@ void rnd_init(void)
     u_reflect     = GetShaderLocation(g_shader, "reflectTex");
     u_screen      = GetShaderLocation(g_shader, "screenSize");
     u_wetness     = GetShaderLocation(g_shader, "wetness");
+    u_uvscale     = GetShaderLocation(g_shader, "uvScale");
+    { Vector2 one = { 1.0f, 1.0f }; SetShaderValue(g_shader, u_uvscale, &one, SHADER_UNIFORM_VEC2); }
 
     g_light_count = 0;
 }
@@ -307,6 +311,45 @@ Material rnd_material(Texture2D albedo, Texture2D normal, int emissive)
     m.maps[MATERIAL_MAP_NORMAL].texture = normal;
     (void)emissive;
     return m;
+}
+
+void rnd_set_uv_scale(float u, float v)
+{
+    if (u == g_uv_scale.x && v == g_uv_scale.y) return;
+    g_uv_scale.x = u; g_uv_scale.y = v;
+    SetShaderValue(g_shader, u_uvscale, &g_uv_scale, SHADER_UNIFORM_VEC2);
+}
+
+// Octagonal by default: cheap, and the silhouette stops reading as a box.
+Mesh rnd_make_limb(int sides, float bottom_scale)
+{
+    if (sides < 3) sides = 3;
+    MeshBuilder mb;
+    mb_init(&mb, sides * 18 + 24);   // 6 verts for the side quad, 12 for the two caps
+
+    float top_r = 0.5f, bot_r = 0.5f * bottom_scale;
+    for (int i = 0; i < sides; i++) {
+        float a0 = (float)i / (float)sides * 2.0f * PI;
+        float a1 = (float)(i + 1) / (float)sides * 2.0f * PI;
+        float c0 = cosf(a0), s0 = sinf(a0), c1 = cosf(a1), s1 = sinf(a1);
+
+        Vector3 t0 = v3(c0 * top_r, 0.0f, s0 * top_r);
+        Vector3 t1 = v3(c1 * top_r, 0.0f, s1 * top_r);
+        Vector3 b0 = v3(c0 * bot_r, -1.0f, s0 * bot_r);
+        Vector3 b1 = v3(c1 * bot_r, -1.0f, s1 * bot_r);
+
+        float mid = (a0 + a1) * 0.5f;
+        Vector3 n = Vector3Normalize(v3(cosf(mid), (top_r - bot_r) * 0.5f, sinf(mid)));
+        Vector3 tan = v3(-sinf(mid), 0.0f, cosf(mid));
+
+        float u0 = (float)i / (float)sides, u1 = (float)(i + 1) / (float)sides;
+        mb_quad(&mb, b0, t0, t1, b1, n, tan, u0, 0.0f, u1, 1.0f, WHITE);
+
+        // caps
+        mb_quad(&mb, v3(0,0,0), t0, t1, v3(0,0,0), v3(0,1,0), v3(1,0,0), 0.5f, 0.5f, u1, 1.0f, WHITE);
+        mb_quad(&mb, v3(0,-1,0), b1, b0, v3(0,-1,0), v3(0,-1,0), v3(1,0,0), 0.5f, 0.5f, u1, 1.0f, WHITE);
+    }
+    return mb_finish(&mb);
 }
 
 void rnd_clear_lights(void){ g_light_count = 0; }

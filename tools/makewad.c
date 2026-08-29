@@ -374,7 +374,9 @@ int main(int argc, char **argv)
 
     const int SIZE = 384;
     for (int k = 0; k < TG_COUNT; k++) {
-        TexMaterial m = tg_build((TexKind)k, SIZE, 1000u + (unsigned)k * 137u);
+        // clothing tiles over small surfaces and never gets a close look
+        int size = (k >= TG_SKIN) ? 192 : SIZE;
+        TexMaterial m = tg_build((TexKind)k, size, 1000u + (unsigned)k * 137u);
         add_texture_lump(tg_lump_name((TexKind)k), &m.albedo, m.emissive);
         add_texture_lump(tg_normal_lump_name((TexKind)k), &m.normal, 0);
         if (dump) {
@@ -386,7 +388,7 @@ int main(int argc, char **argv)
         }
         tg_free_material(&m);
     }
-    printf("  textures: %d materials at %dx%d\n", TG_COUNT, SIZE, SIZE);
+    printf("  textures: %d materials (world %dpx, clothing 192px)\n", TG_COUNT, SIZE);
 
     generate_city();
     write_city_lumps();

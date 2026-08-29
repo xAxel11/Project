@@ -555,6 +555,7 @@ static float material_wetness(int kind)
 void city_draw(City *c)
 {
     Matrix id = MatrixIdentity();
+    rnd_set_uv_scale(1.0f, 1.0f);
     for (int i = 0; i < TG_COUNT; i++) {
         if (!c->has_mesh[i]) continue;
         rnd_set_wetness(material_wetness(i));
@@ -568,6 +569,7 @@ void city_draw(City *c)
 void city_draw_reflected(City *c)
 {
     Matrix id = MatrixIdentity();
+    rnd_set_uv_scale(1.0f, 1.0f);
     rnd_set_wetness(0.0f);
     for (int i = 0; i < TG_COUNT; i++) {
         if (!c->has_mesh[i]) continue;

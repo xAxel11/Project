@@ -33,6 +33,9 @@ void world_big(World *w, const char *text)
 
 // ================================================================== spawning
 
+// one in seven people in this city is a heavyset one
+static int Util_chance_heavy(void){ return irand(0, 6) == 0; }
+
 int actor_spawn(World *w, ActorKind kind, Vector3 pos)
 {
     for (int i = 0; i < MAX_ACTORS; i++) {
@@ -55,16 +58,29 @@ int actor_spawn(World *w, ActorKind kind, Vector3 pos)
         a->ai = AI_WANDER;
         a->think_t = frandrange(0.0f, 3.0f);
 
+        a->build_h = frandrange(0.94f, 1.07f);
+        a->build_g = frandrange(0.88f, 1.14f);
+        if (Util_chance_heavy()) a->build_g = frandrange(1.30f, 1.62f);
+        a->build_s = frandrange(0.94f, 1.14f);
+        a->outfit = irand(0, OUTFIT_COUNT - 1);
+        a->headwear = (irand(0, 3) == 0) ? irand(1, 2) : 0;
+        a->beard = (irand(0, 2) == 0) ? irand(1, 2) : 0;
+
         unsigned char tone = (unsigned char)irand(120, 225);
         a->skin = (Color){ tone, (unsigned char)(tone * 0.78f), (unsigned char)(tone * 0.66f), 255 };
         a->hair = (Color){ (unsigned char)irand(25, 90), (unsigned char)irand(20, 70), (unsigned char)irand(18, 60), 255 };
         a->shirt = (Color){ (unsigned char)irand(60, 210), (unsigned char)irand(60, 210), (unsigned char)irand(60, 210), 255 };
+        a->under = (Color){ (unsigned char)irand(40, 235), (unsigned char)irand(40, 235), (unsigned char)irand(40, 235), 255 };
         a->trousers = (Color){ (unsigned char)irand(40, 110), (unsigned char)irand(40, 110), (unsigned char)irand(50, 130), 255 };
 
         switch (kind) {
             case AK_PLAYER:
                 a->shirt = (Color){ 44, 52, 70, 255 };
                 a->trousers = (Color){ 30, 32, 40, 255 };
+                a->outfit = OUTFIT_JACKET;
+                a->under = (Color){ 180, 176, 168, 255 };
+                a->build_g = 1.0f; a->build_h = 1.03f; a->build_s = 1.10f;
+                a->headwear = 0; a->beard = 1;
                 a->weapon = weapon_index_by_id("pistol");
                 a->hp = a->hp_max = 220.0f;
                 a->accuracy = 1.0f;
@@ -87,6 +103,10 @@ int actor_spawn(World *w, ActorKind kind, Vector3 pos)
             case AK_COP:
                 a->shirt = (Color){ 36, 48, 96, 255 };
                 a->trousers = (Color){ 24, 28, 48, 255 };
+                a->outfit = OUTFIT_JACKET;
+                a->under = (Color){ 210, 212, 220, 255 };
+                a->headwear = 1;
+                a->build_g = frandrange(0.95f, 1.2f);
                 a->weapon = weapon_index_by_id("pistol");
                 a->hp = a->hp_max = 110.0f;
                 a->accuracy = 0.7f;
@@ -195,6 +215,8 @@ void world_populate(World *w)
     mb_init(&mb, 36);
     mb_box(&mb, v3(0, 0, 0), v3(1, 1, 1), 1.0f, WHITE, 0);
     w->cube = mb_finish(&mb);
+    w->limb  = rnd_make_limb(8, 0.74f);
+    w->trunk = rnd_make_limb(8, 0.96f);
 
     Image white = GenImageColor(4, 4, WHITE);
     Texture2D flat_albedo = LoadTextureFromImage(white);
@@ -204,6 +226,13 @@ void world_populate(World *w)
     UnloadImage(nrm);
     w->body_mat = rnd_material(flat_albedo, flat_normal, 0);
     w->flat_mat = w->body_mat;
+
+    // clothing and skin come out of the same wad as the city
+    w->mat_skin    = rnd_material(w->city.tex[TG_SKIN],    w->city.norm[TG_SKIN], 0);
+    w->mat_denim   = rnd_material(w->city.tex[TG_DENIM],   w->city.norm[TG_DENIM], 0);
+    w->mat_leather = rnd_material(w->city.tex[TG_LEATHER], w->city.norm[TG_LEATHER], 0);
+    w->mat_cloth   = rnd_material(w->city.tex[TG_CLOTH],   w->city.norm[TG_CLOTH], 0);
+    w->mat_hair    = rnd_material(w->city.tex[TG_HAIR],    w->city.norm[TG_HAIR], 0);
 
     for (int i = 0; i < MAX_VEHICLES; i++) {
         w->vehicles[i].light_l = rnd_add_light(v3(0, -100, 0), v3(1.0f, 0.95f, 0.82f), 26.0f, 2.4f, 0);
@@ -224,9 +253,21 @@ void world_populate(World *w)
         int idx = actor_spawn(w, AK_CREW, p);
         w->crew[i] = idx;
         if (idx >= 0) {
-            w->actors[idx].crew_id = i;
-            w->actors[idx].shirt = crew_shirt[i];
-            w->actors[idx].ai = AI_FOLLOW;
+            Actor *ca = &w->actors[idx];
+            ca->crew_id = i;
+            ca->shirt = crew_shirt[i];
+            ca->ai = AI_FOLLOW;
+            if (i == 0) {          // Rook: heavy, bearded, in a leather vest
+                ca->outfit = OUTFIT_VEST;
+                ca->build_g = 1.42f; ca->build_h = 1.06f; ca->build_s = 1.22f;
+                ca->beard = 2; ca->headwear = 0;
+                ca->under = (Color){ 120, 40, 44, 255 };
+            } else {               // Dice: wiry, hooded
+                ca->outfit = OUTFIT_HOODIE;
+                ca->build_g = 0.90f; ca->build_h = 0.98f; ca->build_s = 0.96f;
+                ca->beard = 0; ca->headwear = 2;
+                ca->under = (Color){ 40, 42, 48, 255 };
+            }
         }
     }
     (void)crew_names;
@@ -243,6 +284,8 @@ void world_populate(World *w)
 void world_shutdown(World *w)
 {
     if (w->cube.vertexCount) UnloadMesh(w->cube);
+    if (w->limb.vertexCount) UnloadMesh(w->limb);
+    if (w->trunk.vertexCount) UnloadMesh(w->trunk);
     city_unload(&w->city);
 }
 

@@ -46,7 +46,18 @@ typedef struct {
     int       mission_tag;  // spawned by the current mission
 
     Color     shirt, trousers, skin, hair;
+
+    // build and wardrobe, rolled once at spawn
+    float     build_h;     // overall height scale
+    float     build_g;     // girth: skinny through heavyset
+    float     build_s;     // shoulder width
+    int       outfit;      // OUTFIT_*
+    int       headwear;    // 0 none, 1 cap, 2 beanie
+    int       beard;       // 0 none, 1 stubble, 2 full
+    Color     under;       // shirt showing under an open jacket
 } Actor;
+
+enum { OUTFIT_JACKET = 0, OUTFIT_HOODIE, OUTFIT_VEST, OUTFIT_TANK, OUTFIT_COAT, OUTFIT_COUNT };
 
 typedef enum { VK_SEDAN = 0, VK_VAN, VK_MUSCLE, VK_COP } VehicleKind;
 
@@ -134,8 +145,11 @@ struct World {
     float     big_text_t;
 
     Mesh      cube;
+    Mesh      limb;         // tapered
+    Mesh      trunk;        // straight sided
     Material  body_mat;
     Material  flat_mat;
+    Material  mat_skin, mat_denim, mat_leather, mat_cloth, mat_hair;
     int       debug;
 };
 

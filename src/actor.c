@@ -11,27 +11,34 @@
 // collapse timer. It animates walking, running, aiming, recoil, sitting in a
 // car and dying without a single keyframe.
 
-static void draw_seg(World *w, Matrix frame, Vector3 size, Color col)
+static void seg(World *w, Matrix frame, Vector3 size, Material mat, Color tint, Mesh mesh)
 {
+    (void)w;
     Matrix m = MatrixScale(size.x, size.y, size.z);
-    m = MatrixMultiply(m, MatrixTranslate(0.0f, -size.y * 0.5f, 0.0f));   // hang from the joint
     m = MatrixMultiply(m, frame);
-    Material mat = w->body_mat;
-    mat.maps[MATERIAL_MAP_DIFFUSE].color = col;
-    DrawMesh(w->cube, mat, m);
+    mat.maps[MATERIAL_MAP_DIFFUSE].color = tint;
+    DrawMesh(mesh, mat, m);
 }
 
-static void draw_block(World *w, Matrix body, Vector3 centre, Vector3 size, Color col)
+// A part centred on a point rather than hanging from a joint.
+static void part(World *w, Matrix body, Vector3 centre, Vector3 size,
+                 Material mat, Color tint, Mesh mesh)
+{
+    Matrix f = MatrixTranslate(centre.x, centre.y + size.y * 0.5f, centre.z);
+    f = MatrixMultiply(f, body);
+    seg(w, f, size, mat, tint, mesh);
+}
+
+static void part_box(World *w, Matrix body, Vector3 centre, Vector3 size, Color tint)
 {
     Matrix m = MatrixScale(size.x, size.y, size.z);
     m = MatrixMultiply(m, MatrixTranslate(centre.x, centre.y, centre.z));
     m = MatrixMultiply(m, body);
     Material mat = w->body_mat;
-    mat.maps[MATERIAL_MAP_DIFFUSE].color = col;
+    mat.maps[MATERIAL_MAP_DIFFUSE].color = tint;
     DrawMesh(w->cube, mat, m);
 }
 
-// A joint frame: rotate about the pivot, in the parent's space.
 static Matrix joint(Matrix parent, Vector3 pivot, float pitch, float roll)
 {
     Matrix m = MatrixRotateZ(roll);
@@ -40,7 +47,6 @@ static Matrix joint(Matrix parent, Vector3 pivot, float pitch, float roll)
     return MatrixMultiply(m, parent);
 }
 
-// Walk the chain down by `len` in the current frame's local space.
 static Matrix descend(Matrix frame, float len, float pitch)
 {
     Matrix m = MatrixRotateX(pitch);
@@ -48,37 +54,36 @@ static Matrix descend(Matrix frame, float len, float pitch)
     return MatrixMultiply(m, frame);
 }
 
-// Two-segment arm: upper arm, elbow, forearm, hand.
-static void draw_arm(World *w, Matrix body, float side, float pitch, float roll,
-                     float elbow, Color sleeve, Color skin)
+static void draw_arm(World *w, Matrix body, Vector3 shoulder, float pitch, float roll,
+                     float elbow, Material sleeve, Color sleeve_col, Color skin, float thick)
 {
     const float upper = 0.30f, fore = 0.28f;
-    Matrix sh = joint(body, v3(side * 0.29f, 1.44f, 0.0f), pitch, roll);
-    draw_seg(w, sh, v3(0.135f, upper, 0.145f), sleeve);
+    Matrix sh = joint(body, shoulder, pitch, roll);
+    seg(w, sh, v3(0.145f * thick, upper, 0.150f * thick), sleeve, sleeve_col, w->limb);
 
     Matrix el = descend(sh, upper, elbow);
-    draw_seg(w, el, v3(0.115f, fore, 0.125f), sleeve);
+    seg(w, el, v3(0.120f * thick, fore, 0.126f * thick), sleeve, sleeve_col, w->limb);
 
     Matrix wrist = descend(el, fore, 0.0f);
-    draw_seg(w, wrist, v3(0.105f, 0.13f, 0.115f), skin);
+    seg(w, wrist, v3(0.105f, 0.14f, 0.115f), w->mat_skin, skin, w->limb);
 }
 
-// Two-segment leg: thigh, knee, shin, shoe.
-static void draw_leg(World *w, Matrix body, float side, float pitch, float knee, Color trousers)
+static void draw_leg(World *w, Matrix body, float side, float hip_y, float pitch, float knee,
+                     Material trouser, Color trouser_col, float thick)
 {
     const float thigh = 0.44f, shin = 0.42f;
-    Matrix hip = joint(body, v3(side * 0.125f, 0.90f, 0.0f), pitch, 0.0f);
-    draw_seg(w, hip, v3(0.175f, thigh, 0.195f), trousers);
+    Matrix hip = joint(body, v3(side * 0.125f * thick, hip_y, 0.0f), pitch, 0.0f);
+    seg(w, hip, v3(0.225f * thick, thigh, 0.235f * thick), trouser, trouser_col, w->limb);
 
     Matrix kn = descend(hip, thigh, knee);
-    draw_seg(w, kn, v3(0.155f, shin, 0.175f), trousers);
+    seg(w, kn, v3(0.180f * thick, shin, 0.190f * thick), trouser, trouser_col, w->limb);
 
     Matrix ankle = descend(kn, shin, 0.0f);
-    Matrix shoe = MatrixScale(0.17f, 0.10f, 0.30f);
-    shoe = MatrixMultiply(shoe, MatrixTranslate(0.0f, -0.05f, 0.055f));
+    Matrix shoe = MatrixScale(0.175f, 0.11f, 0.31f);
+    shoe = MatrixMultiply(shoe, MatrixTranslate(0.0f, -0.055f, 0.06f));
     shoe = MatrixMultiply(shoe, ankle);
-    Material mat = w->body_mat;
-    mat.maps[MATERIAL_MAP_DIFFUSE].color = (Color){ 32, 32, 36, 255 };
+    Material mat = w->mat_leather;
+    mat.maps[MATERIAL_MAP_DIFFUSE].color = (Color){ 46, 44, 42, 255 };
     DrawMesh(w->cube, mat, shoe);
 }
 
@@ -115,26 +120,54 @@ void actor_draw(World *w, const Actor *a)
 {
     if (!a->used) return;
 
+    rnd_set_uv_scale(1.25f, 1.6f);
+
+    float H = (a->build_h > 0.01f) ? a->build_h : 1.0f;
+    float G = (a->build_g > 0.01f) ? a->build_g : 1.0f;
+    float S = (a->build_s > 0.01f) ? a->build_s : 1.0f;
+
     float collapse = a->down_t;
     float body_y = a->pos.y + a->bob * (1.0f - collapse);
 
     Matrix body = MatrixRotateY(-a->yaw);
     if (collapse > 0.001f) {
         body = MatrixMultiply(MatrixRotateX(collapse * PI * 0.5f), body);
-        body_y = a->pos.y + 0.18f * collapse;
+        body_y = a->pos.y + 0.20f * collapse;
     } else {
         body = MatrixMultiply(MatrixRotateX(-a->lean * 0.5f), body);
     }
     body = MatrixMultiply(body, MatrixTranslate(a->pos.x, body_y, a->pos.z));
 
-    Color skin = a->skin, shirt = a->shirt, trousers = a->trousers;
+    Color skin = a->skin, shirt = a->shirt, trousers = a->trousers, under = a->under;
     if (a->hurt_t > 0.0f) {
         float f = fclampf(a->hurt_t * 4.0f, 0.0f, 1.0f);
         shirt = (Color){ (unsigned char)flerpf(shirt.r, 255, f), (unsigned char)flerpf(shirt.g, 90, f),
                          (unsigned char)flerpf(shirt.b, 90, f), 255 };
     }
-    Color jacket_dark = (Color){ (unsigned char)(shirt.r * 0.62f), (unsigned char)(shirt.g * 0.62f),
-                                 (unsigned char)(shirt.b * 0.62f), 255 };
+    Color trim = (Color){ (unsigned char)(shirt.r * 0.60f), (unsigned char)(shirt.g * 0.60f),
+                          (unsigned char)(shirt.b * 0.60f), 255 };
+
+    // ---- what they are wearing decides which materials the parts use
+    Material torso_mat = w->mat_cloth, sleeve_mat = w->mat_cloth, leg_mat = w->mat_denim;
+    Color sleeve_col = shirt;
+    int bare_arms = 0, long_hem = 0, hood = 0;
+
+    switch (a->outfit) {
+        case OUTFIT_JACKET: torso_mat = w->mat_leather; sleeve_mat = w->mat_leather; break;
+        case OUTFIT_HOODIE: torso_mat = w->mat_cloth;   sleeve_mat = w->mat_cloth; hood = 1; break;
+        case OUTFIT_VEST:   torso_mat = w->mat_leather; bare_arms = 1; break;
+        case OUTFIT_TANK:   torso_mat = w->mat_cloth;   bare_arms = 1; break;
+        case OUTFIT_COAT:   torso_mat = w->mat_cloth;   sleeve_mat = w->mat_cloth; long_hem = 1; break;
+        default: break;
+    }
+    if (bare_arms) { sleeve_mat = w->mat_skin; sleeve_col = skin; }
+
+    float chest_w = 0.415f * (0.55f + 0.45f * G) * S;
+    float belly_w = 0.375f * G * 1.06f;
+    float depth_c = 0.27f * (0.7f + 0.3f * G);
+    float depth_b = 0.26f * G;
+    float arm_x   = chest_w * 0.46f;
+    float hip_y   = 0.90f * H;
 
     int sitting = (a->pose == POSE_SIT);
     float swing = 0.0f, arm_swing = 0.0f, knee_l = 0.0f, knee_r = 0.0f;
@@ -142,66 +175,115 @@ void actor_draw(World *w, const Actor *a)
         float amp = (a->pose == POSE_RUN) ? 0.80f : 0.46f;
         swing = sinf(a->anim_phase) * amp;
         arm_swing = -swing * 0.75f;
-        // knees only bend on the back swing, which is what sells a walk
         knee_l = fmaxf2(0.0f, -sinf(a->anim_phase)) * (a->pose == POSE_RUN ? 1.25f : 0.65f);
         knee_r = fmaxf2(0.0f,  sinf(a->anim_phase)) * (a->pose == POSE_RUN ? 1.25f : 0.65f);
     }
 
-    // ---- torso: chest over a narrower waist, with a jacket hem
-    draw_block(w, body, v3(0.0f, 1.30f, 0.0f), v3(0.47f, 0.36f, 0.27f), shirt);        // chest
-    draw_block(w, body, v3(0.0f, 1.05f, 0.0f), v3(0.40f, 0.24f, 0.23f), shirt);        // waist
-    draw_block(w, body, v3(0.0f, 0.96f, 0.0f), v3(0.46f, 0.14f, 0.27f), jacket_dark);  // hem
-    draw_block(w, body, v3(0.0f, 1.50f, 0.0f), v3(0.34f, 0.09f, 0.26f), jacket_dark);  // collar
-    draw_block(w, body, v3(0.0f, 1.56f, 0.0f), v3(0.13f, 0.07f, 0.14f), skin);         // neck
+    // ---- torso: hips, belly, chest, shoulders
+    part(w, body, v3(0.0f, hip_y + 0.04f, 0.0f), v3(belly_w * 0.98f, 0.24f * H, depth_b), torso_mat, trim, w->trunk);
+    part(w, body, v3(0.0f, hip_y + 0.20f * H, 0.0f), v3(belly_w, 0.28f * H, depth_b), torso_mat, shirt, w->trunk);
+    part(w, body, v3(0.0f, hip_y + 0.46f * H, 0.0f), v3(chest_w, 0.28f * H, depth_c), torso_mat, shirt, w->trunk);
+    part(w, body, v3(0.0f, hip_y + 0.70f * H, 0.0f), v3(chest_w * 1.03f, 0.09f * H, depth_c * 0.96f),
+         torso_mat, trim, w->trunk);
+
+    if (long_hem)
+        part(w, body, v3(0.0f, hip_y - 0.30f * H, 0.0f), v3(belly_w * 1.02f, 0.34f * H, depth_b * 1.02f),
+             torso_mat, shirt, w->trunk);
+
+    // an open jacket showing the shirt underneath
+    if (a->outfit == OUTFIT_JACKET || a->outfit == OUTFIT_COAT) {
+        part_box(w, body, v3(0.0f, hip_y + 0.42f * H, depth_c * 0.5f + 0.005f),
+                 v3(chest_w * 0.32f, 0.52f * H, 0.03f), under);
+        part_box(w, body, v3(-chest_w * 0.22f, hip_y + 0.48f * H, depth_c * 0.5f + 0.02f),
+                 v3(chest_w * 0.16f, 0.40f * H, 0.04f), trim);
+        part_box(w, body, v3( chest_w * 0.22f, hip_y + 0.48f * H, depth_c * 0.5f + 0.02f),
+                 v3(chest_w * 0.16f, 0.40f * H, 0.04f), trim);
+    }
+    if (a->outfit == OUTFIT_TANK || a->outfit == OUTFIT_VEST) {
+        // straps over the shoulders
+        part_box(w, body, v3(-chest_w * 0.28f, hip_y + 0.72f * H, 0.0f), v3(0.09f, 0.10f, depth_c), shirt);
+        part_box(w, body, v3( chest_w * 0.28f, hip_y + 0.72f * H, 0.0f), v3(0.09f, 0.10f, depth_c), shirt);
+    }
+    if (hood)
+        part(w, body, v3(0.0f, hip_y + 0.72f * H, -depth_c * 0.42f),
+             v3(chest_w * 0.62f, 0.26f * H, 0.20f), torso_mat, trim, w->trunk);
 
     // ---- head
-    draw_block(w, body, v3(0.0f, 1.70f, 0.0f), v3(0.22f, 0.24f, 0.23f), skin);
-    draw_block(w, body, v3(0.0f, 1.82f, -0.005f), v3(0.235f, 0.075f, 0.245f), a->hair);
-    draw_block(w, body, v3(0.0f, 1.72f, 0.118f), v3(0.185f, 0.045f, 0.02f),
-               (Color){ 40, 36, 34, 255 });                                            // brow line
+    float head_y = hip_y + 0.80f * H;
+    part(w, body, v3(0.0f, head_y - 0.06f, 0.0f), v3(0.135f, 0.10f, 0.145f), w->mat_skin, skin, w->trunk);  // neck
+    part(w, body, v3(0.0f, head_y + 0.02f, 0.0f), v3(0.215f, 0.235f, 0.230f), w->mat_skin, skin, w->trunk);
+    part_box(w, body, v3(0.0f, head_y + 0.10f, 0.112f), v3(0.175f, 0.035f, 0.02f), (Color){ 42, 36, 32, 255 });
+    part_box(w, body, v3(0.0f, head_y + 0.075f, 0.118f), v3(0.045f, 0.06f, 0.035f), skin);   // nose
+    part_box(w, body, v3(-0.108f, head_y + 0.10f, 0.0f), v3(0.03f, 0.07f, 0.06f), skin);     // ears
+    part_box(w, body, v3( 0.108f, head_y + 0.10f, 0.0f), v3(0.03f, 0.07f, 0.06f), skin);
+
+    if (a->beard > 0) {
+        float bl = (a->beard == 2) ? 0.13f : 0.06f;
+        part(w, body, v3(0.0f, head_y + 0.06f - bl, 0.028f), v3(0.185f, bl, 0.20f),
+             w->mat_hair, a->hair, w->trunk);
+    }
+
+    if (a->headwear == 1) {           // ball cap
+        part(w, body, v3(0.0f, head_y + 0.225f, 0.0f), v3(0.225f, 0.075f, 0.235f), w->mat_cloth, trim, w->trunk);
+        part_box(w, body, v3(0.0f, head_y + 0.245f, 0.145f), v3(0.20f, 0.025f, 0.13f), trim);
+    } else if (a->headwear == 2) {    // beanie
+        part(w, body, v3(0.0f, head_y + 0.21f, 0.0f), v3(0.235f, 0.115f, 0.245f), w->mat_cloth, trim, w->trunk);
+    } else {
+        part(w, body, v3(0.0f, head_y + 0.215f, -0.006f), v3(0.228f, 0.075f, 0.238f),
+             w->mat_hair, a->hair, w->trunk);
+    }
 
     // ---- legs
     if (sitting) {
-        Matrix hipL = joint(body, v3(-0.125f, 0.92f, 0.0f), -1.35f, 0.0f);
-        draw_seg(w, hipL, v3(0.175f, 0.44f, 0.195f), trousers);
-        draw_seg(w, descend(hipL, 0.44f, 1.35f), v3(0.155f, 0.42f, 0.175f), trousers);
-        Matrix hipR = joint(body, v3(0.125f, 0.92f, 0.0f), -1.35f, 0.0f);
-        draw_seg(w, hipR, v3(0.175f, 0.44f, 0.195f), trousers);
-        draw_seg(w, descend(hipR, 0.44f, 1.35f), v3(0.155f, 0.42f, 0.175f), trousers);
+        Matrix hipL = joint(body, v3(-0.128f, hip_y + 0.02f, 0.0f), -1.35f, 0.0f);
+        seg(w, hipL, v3(0.195f, 0.44f, 0.205f), leg_mat, trousers, w->limb);
+        seg(w, descend(hipL, 0.44f, 1.35f), v3(0.16f, 0.42f, 0.175f), leg_mat, trousers, w->limb);
+        Matrix hipR = joint(body, v3(0.128f, hip_y + 0.02f, 0.0f), -1.35f, 0.0f);
+        seg(w, hipR, v3(0.195f, 0.44f, 0.205f), leg_mat, trousers, w->limb);
+        seg(w, descend(hipR, 0.44f, 1.35f), v3(0.16f, 0.42f, 0.175f), leg_mat, trousers, w->limb);
     } else {
-        draw_leg(w, body, -1.0f,  swing, knee_l, trousers);
-        draw_leg(w, body,  1.0f, -swing, knee_r, trousers);
+        float lt = 0.92f + 0.26f * G;
+        draw_leg(w, body, -1.0f, hip_y + 0.02f,  swing, knee_l, leg_mat, trousers, lt);
+        draw_leg(w, body,  1.0f, hip_y + 0.02f, -swing, knee_r, leg_mat, trousers, lt);
     }
 
     // ---- arms
     float aiming = (a->pose == POSE_AIM || (a->alert > 0.4f && !sitting)) ? 1.0f : 0.0f;
     float aim_offset = wrap_pi(a->aim_yaw - a->yaw);
+    float shoulder_y = hip_y + 0.66f * H;
 
     float rp = flerpf(arm_swing, -1.42f + a->recoil * 0.5f, aiming);
     float lp = flerpf(-arm_swing, -1.30f, aiming);
-    float rr = flerpf(0.05f, -0.08f + aim_offset * 0.35f, aiming);
-    float lr = flerpf(-0.05f, 0.26f + aim_offset * 0.35f, aiming);
+    float rr = flerpf(0.06f + (G - 1.0f) * 0.35f, -0.08f + aim_offset * 0.35f, aiming);
+    float lr = flerpf(-0.06f - (G - 1.0f) * 0.35f, 0.26f + aim_offset * 0.35f, aiming);
     float re = flerpf(0.28f, 0.10f, aiming);
-    float le = flerpf(0.28f, 0.65f, aiming);       // support hand comes across
+    float le = flerpf(0.28f, 0.65f, aiming);
     if (sitting) { rp = -1.15f; lp = -1.15f; rr = 0.30f; lr = -0.30f; re = le = 0.85f; }
 
-    draw_arm(w, body, -1.0f, lp, lr, le, shirt, skin);
-    draw_arm(w, body,  1.0f, rp, rr, re, shirt, skin);
+    float arm_thick = 1.12f + 0.45f * (G - 0.9f) + (bare_arms ? 0.06f : 0.0f);
 
-    // ---- weapon in the right hand
+    // deltoids, so the arm reads as joined to the body rather than pinned on
+    part(w, body, v3(-arm_x, shoulder_y - 0.09f, 0.0f),
+         v3(0.185f * arm_thick, 0.17f, 0.19f * arm_thick), sleeve_mat, sleeve_col, w->trunk);
+    part(w, body, v3( arm_x, shoulder_y - 0.09f, 0.0f),
+         v3(0.185f * arm_thick, 0.17f, 0.19f * arm_thick), sleeve_mat, sleeve_col, w->trunk);
+
+    draw_arm(w, body, v3(-arm_x, shoulder_y, 0.0f), lp, lr, le, sleeve_mat, sleeve_col, skin, arm_thick);
+    draw_arm(w, body, v3( arm_x, shoulder_y, 0.0f), rp, rr, re, sleeve_mat, sleeve_col, skin, arm_thick);
+
+    // ---- weapon
     if (a->weapon > 0 && collapse < 0.4f) {
         float reach = aiming > 0.5f ? 0.56f : 0.26f;
-        float gy = aiming > 0.5f ? 1.33f : 0.98f;
+        float gy = aiming > 0.5f ? shoulder_y - 0.12f : shoulder_y - 0.46f;
         Matrix gun = MatrixScale(0.075f, 0.115f, 0.40f);
         gun = MatrixMultiply(gun, MatrixRotateX(aiming > 0.5f ? 0.0f : 1.0f));
-        gun = MatrixMultiply(gun, MatrixTranslate(0.30f, gy, reach));
+        gun = MatrixMultiply(gun, MatrixTranslate(arm_x, gy, reach));
         gun = MatrixMultiply(gun, body);
         Material mat = w->body_mat;
         mat.maps[MATERIAL_MAP_DIFFUSE].color = (Color){ 38, 40, 46, 255 };
         DrawMesh(w->cube, mat, gun);
-
         Matrix grip = MatrixScale(0.06f, 0.13f, 0.07f);
-        grip = MatrixMultiply(grip, MatrixTranslate(0.30f, gy - 0.09f, reach - 0.11f));
+        grip = MatrixMultiply(grip, MatrixTranslate(arm_x, gy - 0.09f, reach - 0.11f));
         grip = MatrixMultiply(grip, body);
         DrawMesh(w->cube, mat, grip);
     }
@@ -209,9 +291,9 @@ void actor_draw(World *w, const Actor *a)
     // ---- muzzle flash
     if (a->flash_t > 0.0f) {
         Vector3 fwd = yaw_forward(a->aim_yaw);
-        Vector3 mp = v3(a->pos.x + fwd.x * 0.9f, a->pos.y + 1.34f, a->pos.z + fwd.z * 0.9f);
-        float s = 0.30f + a->flash_t * 2.6f;
-        Matrix m = MatrixScale(s, s * 0.7f, s);
+        Vector3 mp = v3(a->pos.x + fwd.x * 0.9f, a->pos.y + shoulder_y - 0.1f, a->pos.z + fwd.z * 0.9f);
+        float sz = 0.30f + a->flash_t * 2.6f;
+        Matrix m = MatrixScale(sz, sz * 0.7f, sz);
         m = MatrixMultiply(m, MatrixTranslate(mp.x, mp.y, mp.z));
         Material mat = w->body_mat;
         mat.maps[MATERIAL_MAP_DIFFUSE].color = (Color){ 255, 226, 150, 255 };
