@@ -19,7 +19,7 @@ set "OUT=%ROOT%build"
 set "VENDOR=%ROOT%vendor"
 set "RAYVER=5.5"
 
-set "SRC=%ROOT%src\main.c %ROOT%src\game.c %ROOT%src\actor.c %ROOT%src\vehicle.c %ROOT%src\mission.c %ROOT%src\weapon.c %ROOT%src\city.c %ROOT%src\render.c %ROOT%src\wad.c %ROOT%src\texgen.c"
+set "SRC=%ROOT%src\main.c %ROOT%src\game.c %ROOT%src\actor.c %ROOT%src\vehicle.c %ROOT%src\mission.c %ROOT%src\weapon.c %ROOT%src\audio.c %ROOT%src\city.c %ROOT%src\render.c %ROOT%src\wad.c %ROOT%src\texgen.c"
 set "TOOLSRC=%ROOT%tools\makewad.c %ROOT%tools\storydata.c %ROOT%src\texgen.c"
 
 if not exist "%OUT%" mkdir "%OUT%"

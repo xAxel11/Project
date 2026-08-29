@@ -1,6 +1,7 @@
 #include "game.h"
 #include "render.h"
 #include "mathx.h"
+#include "audio.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -385,6 +386,7 @@ void actor_fire(World *w, int idx, Vector3 aim_point)
 
     if (wd->mag > 0 && a->mag <= 0) {
         a->reload_t = 1.9f;
+        snd_play_at(SFX_RELOAD, a->pos, 0.7f, 1.0f);
         return;
     }
 
@@ -424,6 +426,13 @@ void actor_fire(World *w, int idx, Vector3 aim_point)
             break;
         }
     }
+
+    const char *wid = wd->id;
+    SfxId shot = SFX_PISTOL;
+    if (wid[0] == 's' && wid[1] == 'm') shot = SFX_SMG;
+    else if (wid[0] == 's' && wid[1] == 'h') shot = SFX_SHOTGUN;
+    else if (wid[0] == 'r') shot = SFX_RIFLE;
+    snd_play_at(shot, muzzle, (idx == w->player) ? 0.95f : 0.8f, frandrange(0.94f, 1.07f));
 
     spawn_particles(w, Vector3Add(muzzle, Vector3Scale(dir, 0.9f)), dir, 4, 4);
     w->cam_shake = fmaxf2(w->cam_shake, (idx == w->player) ? 0.16f : 0.0f);
@@ -563,6 +572,16 @@ void actor_update(World *w, int idx, float dt)
 
     if (a->vehicle >= 0) {
         Vehicle *v = &w->vehicles[a->vehicle];
+
+        // civilian traffic: aim for the next junction, then the one after
+        if (idx != w->player && v->driver == idx && a->ai == AI_DRIVE) {
+            a->think_t -= dt;
+            if (a->think_t <= 0.0f || v3_dist_flat(v->pos, a->goal) < 7.0f) {
+                a->goal = city_next_node(&w->city, v->pos, v->yaw);
+                a->think_t = 18.0f;
+            }
+            vehicle_ai_drive(w, a->vehicle, a->goal, dt);
+        }
         Vector3 seat_off = (a->seat == 0) ? v3(-0.42f, 0.72f, 0.15f) : v3(0.42f, 0.72f, 0.15f);
         if (a->seat >= 2) seat_off = v3((a->seat == 2) ? -0.42f : 0.42f, 0.72f, -0.85f);
         float c = cosf(v->yaw), s = sinf(v->yaw);
@@ -581,7 +600,11 @@ void actor_update(World *w, int idx, float dt)
             case AI_WANDER: {
                 int enemy = (a->kind == AK_ENEMY || a->kind == AK_COP)
                           ? actor_nearest_hostile(w, idx, 55.0f) : -1;
-                if (enemy >= 0) { a->target = enemy; a->ai = AI_COMBAT; }
+                if (enemy >= 0) {
+                    a->target = enemy;
+                    a->ai = AI_COMBAT;
+                    snd_play_at(SFX_ALERT, a->pos, 0.7f, frandrange(0.9f, 1.15f));
+                }
                 else ai_wander(w, a, dt);
                 break;
             }

@@ -7,6 +7,7 @@
 #include "game.h"
 #include "render.h"
 #include "mathx.h"
+#include "audio.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -72,6 +73,16 @@ int main(int argc, char **argv)
             if (g_shot_dir[0] && g_shot_dir[strlen(g_shot_dir) - 1] != '/') strcat(g_shot_dir, "/");
         }
 
+    for (int i = 1; i < argc - 1; i++)
+        if (strcmp(argv[i], "--export-audio") == 0) {
+            SetTraceLogLevel(LOG_WARNING);
+            InitWindow(64, 64, "audio export");
+            int n = snd_export(argv[i + 1]);
+            CloseWindow();
+            printf("exported %d sounds to %s\n", n, argv[i + 1]);
+            return 0;
+        }
+
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT | FLAG_WINDOW_RESIZABLE);
     InitWindow(1600, 900, "Three Way Split");
@@ -79,6 +90,7 @@ int main(int argc, char **argv)
     SetExitKey(KEY_NULL);
     SetTargetFPS(144);
 
+    snd_init();
     rnd_init();
     rnd_post_init(GetScreenWidth(), GetScreenHeight());
     world_init(&g_world);
@@ -154,8 +166,14 @@ int main(int argc, char **argv)
 
             case GS_SHOP: {
                 int n = shop_count();
-                if (IsKeyPressed(KEY_S) || IsKeyPressed(KEY_DOWN)) g_world.shop_sel = (g_world.shop_sel + 1) % n;
-                if (IsKeyPressed(KEY_W) || IsKeyPressed(KEY_UP))   g_world.shop_sel = (g_world.shop_sel + n - 1) % n;
+                if (IsKeyPressed(KEY_S) || IsKeyPressed(KEY_DOWN)) {
+                    g_world.shop_sel = (g_world.shop_sel + 1) % n;
+                    snd_play(SFX_UI_MOVE, 0.5f, 1.0f);
+                }
+                if (IsKeyPressed(KEY_W) || IsKeyPressed(KEY_UP)) {
+                    g_world.shop_sel = (g_world.shop_sel + n - 1) % n;
+                    snd_play(SFX_UI_MOVE, 0.5f, 1.0f);
+                }
                 if (IsKeyPressed(KEY_ENTER)) {
                     const ShopItem *si = shop_item(g_world.shop_sel);
                     Actor *p = player_of(&g_world);
@@ -165,6 +183,7 @@ int main(int argc, char **argv)
                         world_log(&g_world, "Not enough money.");
                     } else {
                         g_world.money -= si->price;
+                        snd_play(SFX_UI_BUY, 0.7f, 1.0f);
                         if (si->is_weapon) {
                             g_world.owned[si->weapon_index] = 1;
                             if (p) { p->weapon = si->weapon_index; p->mag = weapon_get(p->weapon)->mag; }
@@ -309,11 +328,23 @@ int main(int argc, char **argv)
             if (g_frame == 270) shot("05_shop");
             if (g_frame == 280) { g_world.state = GS_TITLE; }
             if (g_frame == 290) shot("06_title");
+            if (g_frame == 299) {
+                int moving = 0, parked = 0, peds = 0, drivers = 0;
+                for (int i = 0; i < MAX_VEHICLES; i++) {
+                    if (!g_world.vehicles[i].used) continue;
+                    if (fabsf(g_world.vehicles[i].speed) > 1.0f) moving++; else parked++;
+                    if (g_world.vehicles[i].driver >= 0) drivers++;
+                }
+                for (int i = 0; i < MAX_ACTORS; i++) if (g_world.actors[i].used) peds++;
+                fprintf(stderr, "[harness] vehicles moving %d / parked %d, drivers %d, actors %d, audio %s\n",
+                        moving, parked, drivers, peds, snd_ready() ? "on" : "unavailable");
+            }
             if (g_frame >= 300) break;
         }
     }
 
     world_shutdown(&g_world);
+    snd_shutdown();
     rnd_post_shutdown();
     rnd_shutdown();
     CloseWindow();

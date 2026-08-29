@@ -72,6 +72,7 @@ typedef struct {
     int     seats[4];
     int     locked;
     float   siren_t;
+    float   stuck_t;
     int     light_l, light_r;   // headlight handles
     float   engine;
 } Vehicle;

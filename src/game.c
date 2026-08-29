@@ -1,6 +1,7 @@
 #include "game.h"
 #include "render.h"
 #include "mathx.h"
+#include "audio.h"
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
@@ -181,8 +182,20 @@ static void spawn_traffic(World *w, int cars, int peds)
     for (int i = 0; i < cars; i++) {
         Vector3 p = city_random_spawn(&w->city);
         int vk = irand(0, 2);
-        int idx = vehicle_spawn(w, (VehicleKind)vk, p, (float)irand(0, 3) * PI * 0.5f);
+        float yaw = (float)irand(0, 3) * PI * 0.5f;
+        int idx = vehicle_spawn(w, (VehicleKind)vk, p, yaw);
         if (idx < 0) break;
+
+        // two thirds of them are going somewhere
+        if (irand(0, 2) > 0) {
+            int drv = actor_spawn(w, AK_PED, p);
+            if (drv >= 0) {
+                vehicle_enter(w, drv, idx);
+                w->actors[drv].ai = AI_DRIVE;
+                w->actors[drv].goal = city_next_node(&w->city, p, yaw);
+                w->actors[drv].think_t = 6.0f;
+            }
+        }
     }
     for (int i = 0; i < peds; i++) {
         Vector3 p = city_random_spawn(&w->city);
@@ -397,7 +410,10 @@ static void player_input(World *w, float dt)
         Vector3 aim = Vector3Add(w->cam.position, Vector3Scale(camera_forward(w), 160.0f));
         actor_fire(w, w->player, aim);
     }
-    if (IsKeyPressed(KEY_R) && p->mag < wd->mag) p->reload_t = 1.9f;
+    if (IsKeyPressed(KEY_R) && p->mag < wd->mag) {
+        p->reload_t = 1.9f;
+        snd_play(SFX_RELOAD, 0.75f, 1.0f);
+    }
 
     for (int i = 0; i < weapon_count() && i < 5; i++) {
         if (IsKeyPressed(KEY_ONE + i) && (i == 0 || w->owned[i])) {
@@ -594,6 +610,7 @@ static void update_bullets(World *w, float dt)
             if (impact.y > ac->pos.y + 1.55f) dmg *= 2.4f;      // head
             damage_actor(w, hit, dmg, b->from_player_gang);
             spawn_particles(w, impact, Vector3Negate(b->dir), 5, 2);
+            snd_play_at(SFX_FLESH, impact, 0.8f, frandrange(0.9f, 1.1f));
             if (b->from_player_gang && b->owner == w->player) w->hit_marker = 0.22f;
             b->used = 0;
             continue;
@@ -606,6 +623,7 @@ static void update_bullets(World *w, float dt)
             if (v3_dist_flat(ve->pos, next) < 2.4f && next.y < 2.2f) {
                 ve->hp -= b->damage * 0.5f;
                 spawn_particles(w, next, Vector3Negate(b->dir), 3, 0);
+                snd_play_at(SFX_RICOCHET, next, 0.55f, frandrange(0.85f, 1.2f));
                 b->used = 0;
                 break;
             }
@@ -615,6 +633,7 @@ static void update_bullets(World *w, float dt)
         // world
         if (next.y < 0.05f || city_blocked(&w->city, next.x, next.z, 0.05f)) {
             spawn_particles(w, next, Vector3Negate(b->dir), 4, 0);
+            snd_play_at(SFX_IMPACT, next, 0.5f, frandrange(0.85f, 1.25f));
             b->used = 0;
             continue;
         }
@@ -647,6 +666,45 @@ static void scare_civilians(World *w, Vector3 at)
         a->ai = AI_FLEE;
         a->panic = 1.0f;
     }
+}
+
+// ===================================================================== sound
+
+static void update_audio(World *w, float dt)
+{
+    Actor *p = player_of(w);
+    if (!p) return;
+
+    snd_listener(w->cam.position, w->cam_yaw);
+    snd_tick();
+
+    // engine, pitched by how hard the car is working
+    if (p->vehicle >= 0) {
+        Vehicle *v = &w->vehicles[p->vehicle];
+        snd_engine(1, v->engine);
+    } else {
+        snd_engine(0, 0.0f);
+    }
+
+    // footsteps, timed off the walk cycle
+    static float step_t = 0.0f;
+    float speed = sqrtf(p->vel.x * p->vel.x + p->vel.z * p->vel.z);
+    if (p->vehicle < 0 && speed > 0.6f) {
+        step_t -= dt * speed;
+        if (step_t <= 0.0f) {
+            step_t = 2.6f;
+            snd_play(SFX_FOOTSTEP, 0.35f, frandrange(0.85f, 1.15f));
+        }
+    }
+
+    // the nearest siren, if anyone is looking for you
+    float nearest_cop = 999.0f;
+    for (int i = 0; i < MAX_ACTORS; i++) {
+        Actor *a = &w->actors[i];
+        if (!a->used || a->kind != AK_COP || a->pose == POSE_DOWN) continue;
+        nearest_cop = fminf2(nearest_cop, v3_dist_flat(a->pos, p->pos));
+    }
+    snd_siren(w->wanted > 0 && nearest_cop < 90.0f, nearest_cop);
 }
 
 // ==================================================================== update
@@ -684,6 +742,7 @@ void world_update(World *w, float dt)
     update_bullets(w, dt);
     update_particles(w, dt);
     update_wanted(w, dt);
+    update_audio(w, dt);
     mission_update(w, dt);
     update_camera(w, dt);
 

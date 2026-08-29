@@ -123,6 +123,21 @@ money and turns his gun on you. If it is not, then it was never Dice — it was
 Calloway, and the police know the route. Missions seven and eight play out
 differently depending on which, and the ending text is different again.
 
+**Sound, also generated.** Every sound is synthesised in `src/audio.c` at
+startup — no audio files ship either. Gunshots are a noise blast, a low body
+thump and a crack, with two slapback taps so the street answers; each weapon
+gets its own decay and colour. Rounds sound different hitting stone, metal and
+people. There are footsteps, magazine clicks, folding sheet metal, a looping
+engine bed pitched by how hard the car is working, a two-tone siren that fades
+with distance, and a low bed of traffic somewhere else in the city. Everything
+is positioned: volume falls with distance and pans to the side it happened on.
+
+**Traffic that goes somewhere.** Two thirds of the cars have drivers, and they
+navigate the road network junction to junction — mostly straight on, sometimes
+a turn, never a U-turn, always keeping to one side of the road. They brake for
+the car in front, for anyone crossing, and reverse out with opposite lock when
+they get themselves wedged.
+
 **The rest of the GTA furniture.** Wanted level from one to five stars with
 cops that escalate and lose interest when nobody has eyes on you, civilians
 who scatter at gunfire, buyable weapons and armour at Ammu-Nation, drivable
@@ -166,6 +181,7 @@ src/mission.c   story parsing, objectives, the betrayal branch
 src/city.c      wad loading, geometry batching, collision grid
 src/render.c    shaders, lights, mesh builder, the night sky
 src/texgen.c    every texture in the game
+src/audio.c     every sound in the game, synthesised
 src/ui.c        HUD, minimap, shop, dialogue, loading screen
 tools/makewad.c builds gang.wad
 ```
@@ -173,7 +189,9 @@ tools/makewad.c builds gang.wad
 ## Notes
 
 `--shots <dir>` runs a scripted sequence and writes screenshots; it is how the
-renderer gets checked without a human at the keyboard.
+renderer gets checked without a human at the keyboard. `--export-audio <dir>`
+writes every generated sound out as a wav, so the synthesis can be inspected
+without a playback device.
 
 Bring your own compiler and about ninety seconds. Everything else builds
 itself.

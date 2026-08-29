@@ -676,6 +676,43 @@ Vector3 city_random_spawn(const City *c)
     return v3(0.0f, 0.0f, 0.0f);
 }
 
+// The next junction a car heading this way should aim for. Mostly straight
+// on, sometimes a turn, never a U-turn, and always offset into the near lane.
+Vector3 city_next_node(const City *c, Vector3 pos, float yaw)
+{
+    int G = c->head.grid_w;
+    float P = c->head.block_size;
+
+    int i = iclamp((int)roundf((pos.x + P * 0.5f) / P + (float)(G - 1) * 0.5f), 0, G);
+    int j = iclamp((int)roundf((pos.z + P * 0.5f) / P + (float)(G - 1) * 0.5f), 0, G);
+
+    Vector3 fwd = yaw_forward(yaw);
+    int along_x = fabsf(fwd.x) > fabsf(fwd.z);
+    int step = (along_x ? (fwd.x > 0.0f ? 1 : -1) : (fwd.z > 0.0f ? 1 : -1));
+
+    float roll = frand01();
+    int ni = i, nj = j;
+    if (roll < 0.60f) {
+        if (along_x) ni = i + step; else nj = j + step;
+    } else {
+        int turn = (frand01() > 0.5f) ? 1 : -1;
+        if (along_x) nj = j + turn; else ni = i + turn;
+    }
+
+    if (ni < 0 || ni > G || nj < 0 || nj > G) {   // hit the edge, turn instead
+        ni = iclamp(i + (along_x ? 0 : ((frand01() > 0.5f) ? 1 : -1)), 0, G);
+        nj = iclamp(j + (along_x ? ((frand01() > 0.5f) ? 1 : -1) : 0), 0, G);
+    }
+
+    float gx = ((float)ni - (float)(G - 1) * 0.5f) * P - P * 0.5f;
+    float gz = ((float)nj - (float)(G - 1) * 0.5f) * P - P * 0.5f;
+
+    Vector3 goal = v3(gx, 0.0f, gz);
+    Vector3 dir = Vector3Normalize(Vector3Subtract(goal, v3(pos.x, 0.0f, pos.z)));
+    Vector3 right = v3(dir.z, 0.0f, -dir.x);
+    return Vector3Add(goal, Vector3Scale(right, 3.4f));         // keep to one side
+}
+
 const LandmarkRec *city_landmark(const City *c, int kind)
 {
     for (int i = 0; i < c->head.num_landmarks; i++)

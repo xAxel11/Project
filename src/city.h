@@ -58,6 +58,8 @@ int   city_los(const City *c, Vector3 a, Vector3 b);
 int   city_on_road(const City *c, float x, float z);
 Vector3 city_nearest_road(const City *c, Vector3 p);
 Vector3 city_random_spawn(const City *c);
+// Road network: intersections are the nodes traffic drives between.
+Vector3 city_next_node(const City *c, Vector3 pos, float yaw);
 const LandmarkRec *city_landmark(const City *c, int kind);
 
 #endif // CITY_H

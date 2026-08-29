@@ -1,6 +1,7 @@
 #include "game.h"
 #include "render.h"
 #include "mathx.h"
+#include "audio.h"
 #include <string.h>
 
 // Arcade driving: one speed scalar along the car's facing, steering that only
@@ -214,6 +215,7 @@ void vehicle_drive_input(World *w, int veh_idx, float throttle, float steer, flo
         v->hp -= impact * 1.4f;
         if (impact > 8.0f) {
             spawn_particles(w, nose, v3(0, 1, 0), 12, 0);
+            snd_play_at(SFX_CRASH, v->pos, fminf2(1.0f, impact * 0.06f), frandrange(0.9f, 1.1f));
             w->cam_shake = fmaxf2(w->cam_shake, fminf2(0.6f, impact * 0.03f));
         }
     } else {
@@ -237,16 +239,53 @@ void vehicle_ai_drive(World *w, int veh_idx, Vector3 goal, float dt)
     float to_goal = yaw_to(v->pos, goal);
     float err = wrap_pi(to_goal - v->yaw);
 
-    // look ahead; if the way is blocked, slow down and turn harder
     Vector3 fwd = yaw_forward(v->yaw);
-    Vector3 probe = v3(v->pos.x + fwd.x * 7.0f, 0.0f, v->pos.z + fwd.z * 7.0f);
-    int blocked = city_blocked(&w->city, probe.x, probe.z, 1.6f);
+    float look = 5.0f + fabsf(v->speed) * 0.55f;
+    Vector3 probe = v3(v->pos.x + fwd.x * look, 0.0f, v->pos.z + fwd.z * look);
+    int blocked = city_blocked(&w->city, probe.x, probe.z, 1.7f);
 
-    float steer = fclampf(err * 1.6f, -1.0f, 1.0f);
-    float throttle = blocked ? 0.15f : (fabsf(err) > 1.1f ? 0.42f : 1.0f);
-    if (v3_dist_flat(v->pos, goal) < 6.0f) throttle = -0.35f;
+    // brake for the car in front, and for anyone crossing
+    float nearest = 999.0f;
+    for (int i = 0; i < MAX_VEHICLES; i++) {
+        if (i == veh_idx || !w->vehicles[i].used) continue;
+        Vector3 to = Vector3Subtract(w->vehicles[i].pos, v->pos);
+        float ahead = to.x * fwd.x + to.z * fwd.z;
+        if (ahead < 0.5f || ahead > look + 4.0f) continue;
+        float lateral = fabsf(to.x * fwd.z - to.z * fwd.x);
+        if (lateral < 2.6f) nearest = fminf2(nearest, ahead);
+    }
+    for (int i = 0; i < MAX_ACTORS; i++) {
+        Actor *a = &w->actors[i];
+        if (!a->used || a->vehicle >= 0 || a->pose == POSE_DOWN) continue;
+        Vector3 to = Vector3Subtract(a->pos, v->pos);
+        float ahead = to.x * fwd.x + to.z * fwd.z;
+        if (ahead < 0.5f || ahead > look) continue;
+        float lateral = fabsf(to.x * fwd.z - to.z * fwd.x);
+        if (lateral < 2.2f) nearest = fminf2(nearest, ahead);
+    }
 
-    vehicle_drive_input(w, veh_idx, throttle, steer, blocked ? 0.35f : 0.0f, dt);
+    float steer = fclampf(err * 1.7f, -1.0f, 1.0f);
+    float throttle = (fabsf(err) > 1.1f) ? 0.45f : 0.85f;
+    float brake = 0.0f;
+
+    if (blocked) { throttle = 0.10f; brake = 0.35f; }
+    if (nearest < 7.0f) { throttle = 0.0f; brake = 0.7f; }
+    if (nearest < 4.0f) { throttle = -0.25f; brake = 1.0f; }
+    if (v3_dist_flat(v->pos, goal) < 5.0f) throttle = fminf2(throttle, 0.35f);
+
+    // Steering only bites while rolling, so a car stopped nose-first against a
+    // wall can never turn out of it. Back up with opposite lock instead.
+    if (fabsf(v->speed) < 0.8f && (blocked || nearest < 6.0f)) v->stuck_t += dt;
+    else v->stuck_t = fmaxf2(0.0f, v->stuck_t - dt * 2.5f);
+
+    if (v->stuck_t > 1.0f) {
+        throttle = -0.7f;
+        steer = -steer;
+        brake = 0.0f;
+        if (v->stuck_t > 3.2f) v->stuck_t = 0.0f;   // try forward again
+    }
+
+    vehicle_drive_input(w, veh_idx, throttle, steer, brake, dt);
 }
 
 void vehicle_update(World *w, int idx, float dt)

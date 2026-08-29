@@ -1,6 +1,7 @@
 #include "game.h"
 #include "mission.h"
 #include "mathx.h"
+#include "audio.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -268,6 +269,7 @@ static void finish_mission(World *w, int success)
                 w->crew_loyalty[i] = fclampf(w->crew_loyalty[i] + 0.07f, 0.0f, 1.0f);
         }
         world_log(w, "Job done. %s paid %d.", m->title, m->pay);
+        snd_play(SFX_MISSION, 0.8f, 1.0f);
         mr->phase = MR_DEBRIEF;
     } else {
         for (int i = 0; i < MAX_CREW; i++)
