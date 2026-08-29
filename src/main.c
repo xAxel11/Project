@@ -80,6 +80,7 @@ int main(int argc, char **argv)
     SetTargetFPS(144);
 
     rnd_init();
+    rnd_post_init(GetScreenWidth(), GetScreenHeight());
     world_init(&g_world);
 
     const char *wad_path = find_wad(argc, argv);
@@ -117,6 +118,7 @@ int main(int argc, char **argv)
     while (!WindowShouldClose()) {
         float dt = GetFrameTime();
         if (dt > 0.05f) dt = 0.05f;
+        if (IsWindowResized()) rnd_post_init(GetScreenWidth(), GetScreenHeight());
 
         // ------------------------------------------------------- state input
         switch (g_world.state) {
@@ -309,6 +311,7 @@ int main(int argc, char **argv)
     }
 
     world_shutdown(&g_world);
+    rnd_post_shutdown();
     rnd_shutdown();
     CloseWindow();
     return 0;

@@ -695,8 +695,36 @@ static void draw_particles(World *w)
     }
 }
 
+// Everything that should show up in a puddle.
+static void draw_reflected_pass(World *w)
+{
+    Camera3D mirror = rnd_mirror_camera(w->cam);
+    rnd_reflect_begin();
+    BeginMode3D(mirror);
+    rnd_upload(w->cam.position, w->time);
+    city_draw_reflected(&w->city);
+
+    for (int i = 0; i < MAX_VEHICLES; i++)
+        if (w->vehicles[i].used && v3_dist_flat(w->vehicles[i].pos, w->cam.position) < 60.0f)
+            vehicle_draw(w, &w->vehicles[i]);
+
+    for (int i = 0; i < MAX_ACTORS; i++) {
+        Actor *a = &w->actors[i];
+        if (!a->used || a->vehicle >= 0) continue;
+        if (v3_dist_flat(a->pos, w->cam.position) > 45.0f) continue;
+        actor_draw(w, a);
+    }
+
+    EndMode3D();
+    rnd_reflect_end();
+}
+
 void world_draw(World *w)
 {
+    draw_reflected_pass(w);
+
+    rnd_post_begin();
+    ClearBackground((Color){ 8, 9, 14, 255 });
     rnd_draw_sky(w->cam, w->time);
 
     BeginMode3D(w->cam);
@@ -737,4 +765,5 @@ void world_draw(World *w)
     }
 
     EndMode3D();
+    rnd_post_present(w->time);
 }

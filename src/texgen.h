@@ -25,7 +25,11 @@ typedef enum {
     TG_GRASS,
     TG_NEON_RED,
     TG_NEON_BLUE,
+    TG_NEON_GREEN,
     TG_TILE,          // interior floor
+    TG_SHOP,          // ground floor plate glass, lit from inside
+    TG_SIGN,          // illuminated sign board
+    TG_AWNING,        // striped canvas
     TG_COUNT
 } TexKind;
 

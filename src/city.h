@@ -50,6 +50,7 @@ typedef void (*ProgressFn)(const char *stage, float t);
 int   city_load(City *c, const char *wad_path, ProgressFn progress);
 void  city_unload(City *c);
 void  city_draw(City *c);
+void  city_draw_reflected(City *c);   // skips the ground itself
 
 int   city_blocked(const City *c, float x, float z, float r);
 Vector3 city_slide(const City *c, Vector3 from, Vector3 to, float r);

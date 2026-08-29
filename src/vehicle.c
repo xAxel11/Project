@@ -28,6 +28,18 @@ static void draw_part(World *w, Matrix body, Vector3 centre, Vector3 size, Color
     DrawMesh(w->cube, mat, m);
 }
 
+// A part rotated about its own X axis - lets the glass rake back.
+static void draw_part_rot(World *w, Matrix body, Vector3 centre, Vector3 size, float pitch, Color col)
+{
+    Matrix m = MatrixScale(size.x, size.y, size.z);
+    m = MatrixMultiply(m, MatrixRotateX(pitch));
+    m = MatrixMultiply(m, MatrixTranslate(centre.x, centre.y, centre.z));
+    m = MatrixMultiply(m, body);
+    Material mat = w->body_mat;
+    mat.maps[MATERIAL_MAP_DIFFUSE].color = col;
+    DrawMesh(w->cube, mat, m);
+}
+
 void vehicle_draw(World *w, const Vehicle *v)
 {
     if (!v->used) return;
@@ -36,47 +48,83 @@ void vehicle_draw(World *w, const Vehicle *v)
     Matrix body = MatrixMultiply(MatrixRotateY(-v->yaw), MatrixTranslate(v->pos.x, v->pos.y, v->pos.z));
 
     Color paint = v->paint;
-    Color dark  = (Color){ (unsigned char)(paint.r * 0.45f), (unsigned char)(paint.g * 0.45f),
-                           (unsigned char)(paint.b * 0.45f), 255 };
-    Color glass = (Color){ 30, 38, 52, 255 };
-    Color tyre  = (Color){ 26, 26, 30, 255 };
+    Color dark  = (Color){ (unsigned char)(paint.r * 0.55f), (unsigned char)(paint.g * 0.55f),
+                           (unsigned char)(paint.b * 0.55f), 255 };
+    Color trim  = (Color){ 28, 29, 33, 255 };
+    Color chrome= (Color){ 168, 172, 180, 255 };
+    Color glass = (Color){ 22, 28, 40, 255 };
+    Color tyre  = (Color){ 20, 20, 23, 255 };
+    Color rim   = (Color){ 130, 134, 142, 255 };
 
-    draw_part(w, body, v3(0.0f, 0.62f, 0.0f), v3(s.wid, s.hgt, s.len), paint);
-    draw_part(w, body, v3(0.0f, 0.62f + s.hgt * 0.5f + s.cabin * 0.5f, -0.15f),
-              v3(s.wid * 0.86f, s.cabin, s.len * 0.46f), glass);
-    // wheel arches / sills
-    draw_part(w, body, v3(0.0f, 0.30f, 0.0f), v3(s.wid * 1.02f, 0.22f, s.len * 0.92f), dark);
+    float W = s.wid, L = s.len;
+    float wheel_r = 0.34f;
+    float sill_y = wheel_r + 0.06f;              // body sits just above the tyres
 
-    float wheel_r = 0.36f;
-    float wx = s.wid * 0.52f, wz = s.len * 0.32f;
-    float spin = v->wheel_spin;
+    // --- lower body and a narrower upper body: two steps read as shoulders
+    draw_part(w, body, v3(0.0f, sill_y + 0.22f, 0.0f), v3(W, 0.44f, L), paint);
+    draw_part(w, body, v3(0.0f, sill_y + 0.52f, -0.05f), v3(W * 0.97f, 0.26f, L * 0.94f), paint);
+
+    // bonnet and boot sit lower than the cabin
+    draw_part(w, body, v3(0.0f, sill_y + 0.62f, L * 0.30f), v3(W * 0.93f, 0.12f, L * 0.34f), paint);
+    draw_part(w, body, v3(0.0f, sill_y + 0.62f, -L * 0.33f), v3(W * 0.93f, 0.12f, L * 0.28f), paint);
+
+    // --- cabin
+    float cab_y = sill_y + 0.52f + s.cabin * 0.5f + 0.06f;
+    draw_part(w, body, v3(0.0f, cab_y, -L * 0.06f), v3(W * 0.86f, s.cabin, L * 0.42f), paint);
+    // side glass, inset so the pillars show
+    draw_part(w, body, v3(-W * 0.435f, cab_y + 0.02f, -L * 0.06f), v3(0.03f, s.cabin * 0.62f, L * 0.33f), glass);
+    draw_part(w, body, v3( W * 0.435f, cab_y + 0.02f, -L * 0.06f), v3(0.03f, s.cabin * 0.62f, L * 0.33f), glass);
+    // raked windscreen and rear glass
+    draw_part_rot(w, body, v3(0.0f, cab_y + 0.03f, L * 0.13f), v3(W * 0.80f, s.cabin * 0.78f, 0.05f), -0.42f, glass);
+    draw_part_rot(w, body, v3(0.0f, cab_y + 0.03f, -L * 0.26f), v3(W * 0.78f, s.cabin * 0.70f, 0.05f), 0.46f, glass);
+    // roof
+    draw_part(w, body, v3(0.0f, cab_y + s.cabin * 0.5f, -L * 0.06f), v3(W * 0.84f, 0.07f, L * 0.40f), dark);
+
+    // --- sills, bumpers, arches
+    draw_part(w, body, v3(0.0f, sill_y - 0.06f, 0.0f), v3(W * 1.02f, 0.14f, L * 0.90f), trim);
+    draw_part(w, body, v3(0.0f, sill_y + 0.16f, L * 0.5f), v3(W * 1.01f, 0.22f, 0.16f), trim);
+    draw_part(w, body, v3(0.0f, sill_y + 0.16f, -L * 0.5f), v3(W * 1.01f, 0.22f, 0.16f), trim);
+    draw_part(w, body, v3(0.0f, sill_y + 0.30f, L * 0.5f + 0.03f), v3(W * 0.55f, 0.07f, 0.06f), chrome);
+
+    // --- wheels, proud of the body where they belong
+    float wx = W * 0.5f + 0.02f, wz = L * 0.31f;
     for (int i = 0; i < 4; i++) {
         float sx = (i & 1) ? wx : -wx;
         float sz = (i < 2) ? wz : -wz;
-        Matrix m = MatrixScale(0.22f, wheel_r * 2.0f, wheel_r * 2.0f);
-        m = MatrixMultiply(m, MatrixRotateX(spin));
+        Matrix m = MatrixScale(0.20f, wheel_r * 2.0f, wheel_r * 2.0f);
+        m = MatrixMultiply(m, MatrixRotateX(v->wheel_spin));
         if (i < 2) m = MatrixMultiply(m, MatrixRotateY(-v->steer * 0.5f));
         m = MatrixMultiply(m, MatrixTranslate(sx, wheel_r, sz));
         m = MatrixMultiply(m, body);
         Material mat = w->body_mat;
         mat.maps[MATERIAL_MAP_DIFFUSE].color = tyre;
         DrawMesh(w->cube, mat, m);
+
+        Matrix hub = MatrixScale(0.06f, wheel_r * 1.05f, wheel_r * 1.05f);
+        hub = MatrixMultiply(hub, MatrixRotateX(v->wheel_spin));
+        if (i < 2) hub = MatrixMultiply(hub, MatrixRotateY(-v->steer * 0.5f));
+        hub = MatrixMultiply(hub, MatrixTranslate(sx + (sx > 0 ? 0.09f : -0.09f), wheel_r, sz));
+        hub = MatrixMultiply(hub, body);
+        mat.maps[MATERIAL_MAP_DIFFUSE].color = rim;
+        DrawMesh(w->cube, mat, hub);
     }
 
-    // lamps
-    Color head = (Color){ 255, 240, 210, 255 };
-    Color tail = (Color){ 220, 60, 50, 255 };
-    draw_part(w, body, v3(-wx * 0.72f, 0.66f, s.len * 0.5f), v3(0.34f, 0.18f, 0.08f), head);
-    draw_part(w, body, v3( wx * 0.72f, 0.66f, s.len * 0.5f), v3(0.34f, 0.18f, 0.08f), head);
-    draw_part(w, body, v3(-wx * 0.72f, 0.66f, -s.len * 0.5f), v3(0.34f, 0.16f, 0.08f), tail);
-    draw_part(w, body, v3( wx * 0.72f, 0.66f, -s.len * 0.5f), v3(0.34f, 0.16f, 0.08f), tail);
+    // --- lamps
+    Color head = (Color){ 255, 244, 214, 255 };
+    Color tail = (Color){ 226, 54, 44, 255 };
+    draw_part(w, body, v3(-W * 0.34f, sill_y + 0.42f, L * 0.5f + 0.02f), v3(0.36f, 0.15f, 0.07f), head);
+    draw_part(w, body, v3( W * 0.34f, sill_y + 0.42f, L * 0.5f + 0.02f), v3(0.36f, 0.15f, 0.07f), head);
+    draw_part(w, body, v3(-W * 0.34f, sill_y + 0.42f, -L * 0.5f - 0.02f), v3(0.34f, 0.13f, 0.07f), tail);
+    draw_part(w, body, v3( W * 0.34f, sill_y + 0.42f, -L * 0.5f - 0.02f), v3(0.34f, 0.13f, 0.07f), tail);
 
     if (v->kind == VK_COP) {
         float t = sinf(v->siren_t * 9.0f);
-        Color a = (t > 0.0f) ? (Color){ 60, 90, 255, 255 } : (Color){ 30, 30, 60, 255 };
-        Color b = (t > 0.0f) ? (Color){ 40, 30, 60, 255 } : (Color){ 255, 60, 60, 255 };
-        draw_part(w, body, v3(-0.35f, 0.62f + s.hgt * 0.5f + s.cabin + 0.1f, -0.1f), v3(0.5f, 0.16f, 0.3f), a);
-        draw_part(w, body, v3( 0.35f, 0.62f + s.hgt * 0.5f + s.cabin + 0.1f, -0.1f), v3(0.5f, 0.16f, 0.3f), b);
+        Color a = (t > 0.0f) ? (Color){ 70, 110, 255, 255 } : (Color){ 26, 28, 52, 255 };
+        Color b = (t > 0.0f) ? (Color){ 40, 26, 52, 255 } : (Color){ 255, 62, 58, 255 };
+        float ly = cab_y + s.cabin * 0.5f + 0.12f;
+        draw_part(w, body, v3(-0.32f, ly, -L * 0.06f), v3(0.44f, 0.14f, 0.26f), a);
+        draw_part(w, body, v3( 0.32f, ly, -L * 0.06f), v3(0.44f, 0.14f, 0.26f), b);
+        draw_part(w, body, v3(0.0f, ly, -L * 0.06f), v3(0.22f, 0.10f, 0.20f), trim);
     }
 }
 

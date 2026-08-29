@@ -115,7 +115,7 @@ static void gen_asphalt(TexImg *a, float *h, float *s, int size, unsigned seed)
             tone -= crack * 0.055f;
 
             set_px(a, x, y, tone, tone * 1.01f, tone * 1.07f, 0.0f);
-            h[y * size + x] = grain * 0.55f + mottle * 0.3f - crack * 0.9f;
+            h[y * size + x] = grain * 0.45f + mottle * 0.18f - crack * 0.12f;
             s[y * size + x] = 0.10f + patch * 0.22f;           // faint wet sheen
         }
     }
@@ -123,7 +123,7 @@ static void gen_asphalt(TexImg *a, float *h, float *s, int size, unsigned seed)
 
 static void gen_sidewalk(TexImg *a, float *h, float *s, int size, unsigned seed)
 {
-    int slab = size / 4;
+    int slab = size / 6;
     for (int y = 0; y < size; y++) {
         for (int x = 0; x < size; x++) {
             int sx = x / slab, sy = y / slab;
@@ -334,6 +334,100 @@ static void gen_neon(TexImg *a, float *h, float *s, int size, unsigned seed, flo
     }
 }
 
+// A shop unit: dark frame, plate glass, warm interior, shelves in silhouette.
+static void gen_shop(TexImg *a, float *h, float *s, int size, unsigned seed)
+{
+    for (int y = 0; y < size; y++) {
+        for (int x = 0; x < size; x++) {
+            float fx = (float)x / (float)size, fy = (float)y / (float)size;
+            int frame = (fx < 0.05f || fx > 0.95f || fy < 0.04f || fy > 0.90f);
+            int mullion = (fabsf(fx - 0.5f) < 0.018f) || (fabsf(fy - 0.62f) < 0.014f);
+            int door = (fx > 0.62f && fx < 0.86f && fy > 0.12f);
+
+            float r, g, b, em = 0.0f, hh, sp;
+            if (frame || mullion) {
+                float t = 0.13f + tfbm(fx * 20.0f, fy * 20.0f, 32, 2, seed) * 0.05f;
+                r = t; g = t; b = t * 1.06f; hh = 1.0f; sp = 0.3f;
+            } else {
+                // interior: warm light falling off toward the back of the shop
+                float depth = 1.0f - fy * 0.55f;
+                float glow = 0.55f + 0.45f * tfbm(fx * 5.0f, fy * 5.0f, 8, 3, seed + 5u);
+                r = 0.72f * depth * glow;
+                g = 0.60f * depth * glow;
+                b = 0.40f * depth * glow;
+                em = 0.52f * depth * glow;
+
+                // shelving and stock, blocked in as silhouettes
+                float shelf = fmodf(fy * 6.0f, 1.0f);
+                if (fy < 0.55f && shelf < 0.34f && tnoise(fx * 12.0f, floorf(fy * 6.0f), 16, seed + 9u) > 0.42f) {
+                    r *= 0.30f; g *= 0.30f; b *= 0.32f; em *= 0.22f;
+                }
+                if (door) { r *= 0.72f; g *= 0.74f; b *= 0.80f; em *= 0.6f; }
+                hh = -0.4f; sp = 0.75f;
+            }
+            set_px(a, x, y, r, g, b, em);
+            h[y * size + x] = hh;
+            s[y * size + x] = sp;
+        }
+    }
+}
+
+// A lit sign board: bright bars standing in for lettering.
+static void gen_sign(TexImg *a, float *h, float *s, int size, unsigned seed)
+{
+    float hue = thash(3, 7, seed);
+    float cr = 0.35f + hue * 0.65f, cg = 0.35f + thash(11, 5, seed) * 0.6f, cb = 0.4f + thash(2, 9, seed) * 0.6f;
+
+    for (int y = 0; y < size; y++) {
+        for (int x = 0; x < size; x++) {
+            float fx = (float)x / (float)size, fy = (float)y / (float)size;
+            int border = (fx < 0.04f || fx > 0.96f || fy < 0.08f || fy > 0.92f);
+
+            float r = 0.05f, g = 0.05f, b = 0.06f, em = 0.0f;
+            if (!border && fy > 0.30f && fy < 0.70f) {
+                // word-shaped blocks with gaps
+                float cell = fx * 9.0f;
+                float block = tnoise(floorf(cell) + 0.5f, 1.0f, 9, seed + 3u);
+                float within = fmodf(cell, 1.0f);
+                if (block > 0.34f && within > 0.12f && within < 0.88f) {
+                    r = cr; g = cg; b = cb; em = 1.0f;
+                }
+            }
+            if (border) { r = 0.10f; g = 0.10f; b = 0.11f; }
+            set_px(a, x, y, r, g, b, em);
+            h[y * size + x] = border ? 0.8f : 0.0f;
+            s[y * size + x] = 0.35f;
+        }
+    }
+}
+
+// Striped canvas awning.
+static void gen_awning(TexImg *a, float *h, float *s, int size, unsigned seed)
+{
+    float base_r = 0.55f + thash(1, 1, seed) * 0.4f;
+    float base_g = 0.18f + thash(2, 2, seed) * 0.45f;
+    float base_b = 0.18f + thash(3, 3, seed) * 0.45f;
+
+    for (int y = 0; y < size; y++) {
+        for (int x = 0; x < size; x++) {
+            float fx = (float)x / (float)size, fy = (float)y / (float)size;
+            int stripe = ((int)(fx * 8.0f)) & 1;
+            float wear = tfbm(fx * 12.0f, fy * 12.0f, 16, 3, seed);
+            float r, g, b;
+            if (stripe) { r = base_r; g = base_g; b = base_b; }
+            else        { r = 0.82f; g = 0.80f; b = 0.76f; }
+            float grime = tclampf(tfbm(fx * 3.0f, fy * 3.0f, 4, 3, seed + 7u) * 1.4f - 0.55f, 0.0f, 1.0f);
+            r = tlerp(r, 0.22f, grime * 0.5f) * (0.9f + wear * 0.2f);
+            g = tlerp(g, 0.21f, grime * 0.5f) * (0.9f + wear * 0.2f);
+            b = tlerp(b, 0.20f, grime * 0.5f) * (0.9f + wear * 0.2f);
+            set_px(a, x, y, r, g, b, 0.0f);
+            // gentle ribbing across the canvas
+            h[y * size + x] = sinf(fx * 8.0f * 3.14159f) * 0.35f + wear * 0.2f;
+            s[y * size + x] = 0.12f;
+        }
+    }
+}
+
 static void gen_tile(TexImg *a, float *h, float *s, int size, unsigned seed)
 {
     int t = size / 8;
@@ -365,7 +459,7 @@ TexMaterial tg_build(TexKind kind, int size, unsigned seed)
 
     float strength = 2.0f;
     switch (kind) {
-        case TG_ASPHALT:  gen_asphalt(&m.albedo, h, s, size, seed);  strength = 1.2f; break;
+        case TG_ASPHALT:  gen_asphalt(&m.albedo, h, s, size, seed);  strength = 0.55f; break;
         case TG_SIDEWALK: gen_sidewalk(&m.albedo, h, s, size, seed); strength = 0.85f; break;
         case TG_BRICK:    gen_brick(&m.albedo, h, s, size, seed);    strength = 2.4f; break;
         case TG_CONCRETE: gen_concrete(&m.albedo, h, s, size, seed); strength = 1.1f; break;
@@ -375,6 +469,10 @@ TexMaterial tg_build(TexKind kind, int size, unsigned seed)
         case TG_GRASS:    gen_grass(&m.albedo, h, s, size, seed);    strength = 1.0f; break;
         case TG_NEON_RED: gen_neon(&m.albedo, h, s, size, seed, 1.0f, 0.16f, 0.22f); m.emissive = 1; break;
         case TG_NEON_BLUE:gen_neon(&m.albedo, h, s, size, seed, 0.22f, 0.55f, 1.0f); m.emissive = 1; break;
+        case TG_NEON_GREEN:gen_neon(&m.albedo, h, s, size, seed, 0.28f, 1.0f, 0.42f); m.emissive = 1; break;
+        case TG_SHOP:     gen_shop(&m.albedo, h, s, size, seed);   strength = 2.0f; m.emissive = 1; break;
+        case TG_SIGN:     gen_sign(&m.albedo, h, s, size, seed);   strength = 1.4f; m.emissive = 1; break;
+        case TG_AWNING:   gen_awning(&m.albedo, h, s, size, seed); strength = 1.5f; break;
         case TG_TILE:     gen_tile(&m.albedo, h, s, size, seed);     strength = 1.6f; break;
         default:          gen_concrete(&m.albedo, h, s, size, seed); break;
     }
@@ -393,11 +491,13 @@ void tg_free_material(TexMaterial *m)
 
 static const char *kAlbedoNames[TG_COUNT] = {
     "T_ASPHLT", "T_SIDEWK", "T_BRICK", "T_CONCRT", "T_FACADE",
-    "T_ROOF",   "T_METAL",  "T_GRASS", "T_NEONR",  "T_NEONB", "T_TILE"
+    "T_ROOF",   "T_METAL",  "T_GRASS", "T_NEONR",  "T_NEONB", "T_NEONG",
+    "T_TILE",   "T_SHOP",   "T_SIGN",  "T_AWNING"
 };
 static const char *kNormalNames[TG_COUNT] = {
     "N_ASPHLT", "N_SIDEWK", "N_BRICK", "N_CONCRT", "N_FACADE",
-    "N_ROOF",   "N_METAL",  "N_GRASS", "N_NEONR",  "N_NEONB", "N_TILE"
+    "N_ROOF",   "N_METAL",  "N_GRASS", "N_NEONR",  "N_NEONB", "N_NEONG",
+    "N_TILE",   "N_SHOP",   "N_SIGN",  "N_AWNING"
 };
 
 const char *tg_lump_name(TexKind kind){ return kAlbedoNames[(int)kind % TG_COUNT]; }

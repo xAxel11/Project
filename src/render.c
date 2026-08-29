@@ -51,28 +51,35 @@ void mb_quad(MeshBuilder *mb, Vector3 a, Vector3 b, Vector3 c, Vector3 d,
 
 void mb_box(MeshBuilder *mb, Vector3 centre, Vector3 size, float uv_scale, Color col, int skip_bottom)
 {
+    mb_box_uv(mb, centre, size, uv_scale, uv_scale, col, skip_bottom);
+}
+
+void mb_box_uv(MeshBuilder *mb, Vector3 centre, Vector3 size, float u_scale, float v_scale,
+               Color col, int skip_bottom)
+{
     float hx = size.x * 0.5f, hy = size.y * 0.5f, hz = size.z * 0.5f;
     float x0 = centre.x - hx, x1 = centre.x + hx;
     float y0 = centre.y - hy, y1 = centre.y + hy;
     float z0 = centre.z - hz, z1 = centre.z + hz;
-    float s = (uv_scale > 0.0001f) ? 1.0f / uv_scale : 1.0f;
+    float us = (u_scale > 0.0001f) ? 1.0f / u_scale : 1.0f;
+    float vs = (v_scale > 0.0001f) ? 1.0f / v_scale : 1.0f;
 
     // +Z and -Z
     mb_quad(mb, v3(x0,y0,z1), v3(x0,y1,z1), v3(x1,y1,z1), v3(x1,y0,z1),
-            v3(0,0,1), v3(1,0,0), 0, 0, size.x * s, size.y * s, col);
+            v3(0,0,1), v3(1,0,0), 0, 0, size.x * us, size.y * vs, col);
     mb_quad(mb, v3(x1,y0,z0), v3(x1,y1,z0), v3(x0,y1,z0), v3(x0,y0,z0),
-            v3(0,0,-1), v3(-1,0,0), 0, 0, size.x * s, size.y * s, col);
+            v3(0,0,-1), v3(-1,0,0), 0, 0, size.x * us, size.y * vs, col);
     // +X and -X
     mb_quad(mb, v3(x1,y0,z1), v3(x1,y1,z1), v3(x1,y1,z0), v3(x1,y0,z0),
-            v3(1,0,0), v3(0,0,-1), 0, 0, size.z * s, size.y * s, col);
+            v3(1,0,0), v3(0,0,-1), 0, 0, size.z * us, size.y * vs, col);
     mb_quad(mb, v3(x0,y0,z0), v3(x0,y1,z0), v3(x0,y1,z1), v3(x0,y0,z1),
-            v3(-1,0,0), v3(0,0,1), 0, 0, size.z * s, size.y * s, col);
+            v3(-1,0,0), v3(0,0,1), 0, 0, size.z * us, size.y * vs, col);
     // top
     mb_quad(mb, v3(x0,y1,z1), v3(x0,y1,z0), v3(x1,y1,z0), v3(x1,y1,z1),
-            v3(0,1,0), v3(1,0,0), 0, 0, size.x * s, size.z * s, col);
+            v3(0,1,0), v3(1,0,0), 0, 0, size.x * us, size.z * vs, col);
     if (!skip_bottom)
         mb_quad(mb, v3(x0,y0,z0), v3(x0,y0,z1), v3(x1,y0,z1), v3(x1,y0,z0),
-                v3(0,-1,0), v3(1,0,0), 0, 0, size.x * s, size.z * s, col);
+                v3(0,-1,0), v3(1,0,0), 0, 0, size.x * us, size.z * vs, col);
 }
 
 void mb_box_yaw(MeshBuilder *mb, Vector3 centre, Vector3 size, float yaw, float uv_scale, Color col)
@@ -179,6 +186,9 @@ static const char *kFragmentShader =
 "uniform float fogDensity;\n"
 "uniform float emissiveBoost;\n"
 "uniform float gameTime;\n"
+"uniform sampler2D reflectTex;\n"
+"uniform vec2 screenSize;\n"
+"uniform float wetness;\n"
 "void main()\n"
 "{\n"
 "    vec4 albedoTex = texture(texture0, fragTexCoord);\n"
@@ -211,6 +221,21 @@ static const char *kFragmentShader =
 "    // emissive: lit windows and neon burn through the night\n"
 "    lit += albedo * albedoTex.a * emissiveBoost;\n"
 "\n"
+"    // wet ground: mirror the city back out of the asphalt\n"
+"    if (wetness > 0.01)\n"
+"    {\n"
+"        vec2 suv = gl_FragCoord.xy / screenSize;\n"
+"        vec2 ripple = vec2(sin(fragPosition.z * 1.7 + gameTime * 1.1),\n"
+"                           cos(fragPosition.x * 1.9 - gameTime * 0.9)) * 0.004;\n"
+"        suv += n.xy * 0.035 + ripple;\n"
+"        vec3 refl = texture(reflectTex, clamp(suv, vec2(0.001), vec2(0.999))).rgb;\n"
+"        float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0);\n"
+"        float puddle = smoothstep(0.10, 0.34, specStrength);\n"
+"        float amount = clamp(wetness * puddle * (0.10 + 0.90 * fres), 0.0, 0.88);\n"
+"        lit = mix(lit, refl * 0.92 + lit * 0.18, amount);\n"
+"        lit += refl * amount * 0.10;\n"
+"    }\n"
+"\n"
 "    float dist = length(viewPos - fragPosition);\n"
 "    float fog = 1.0 - exp(-dist * fogDensity);\n"
 "    fog = clamp(fog, 0.0, 1.0);\n"
@@ -231,6 +256,7 @@ static int       g_uploaded;
 
 static int u_viewPos, u_lightCount, u_lightPos, u_lightColour, u_lightParam;
 static int u_ambient, u_sunDir, u_sunColour, u_fogColour, u_fogDensity, u_emissive, u_time;
+static int u_reflect, u_screen, u_wetness;
 
 static Vector3 g_fog = { 0.055f, 0.060f, 0.090f };
 static float   g_fog_density = 0.0085f;
@@ -261,6 +287,9 @@ void rnd_init(void)
     u_fogDensity  = GetShaderLocation(g_shader, "fogDensity");
     u_emissive    = GetShaderLocation(g_shader, "emissiveBoost");
     u_time        = GetShaderLocation(g_shader, "gameTime");
+    u_reflect     = GetShaderLocation(g_shader, "reflectTex");
+    u_screen      = GetShaderLocation(g_shader, "screenSize");
+    u_wetness     = GetShaderLocation(g_shader, "wetness");
 
     g_light_count = 0;
 }
@@ -419,4 +448,238 @@ void rnd_draw_sky(Camera3D cam, float time)
         DrawCircleV(sp, 15.0f, (Color){ 214, 222, 238, 255 });
         DrawCircleV((Vector2){ sp.x + 5.0f, sp.y - 3.0f }, 11.0f, (Color){ 226, 232, 245, 255 });
     }
+}
+
+// ============================================================ post + mirrors
+
+static RenderTexture2D g_scene, g_refl, g_bloomA, g_bloomB;
+static Shader g_bright, g_blur, g_composite;
+static int g_post_ready, g_post_w, g_post_h;
+static int ub_threshold, ubl_dir, ubl_texel, uc_bloom, uc_time, uc_vig, uc_ab;
+static float g_wetness_current = -1.0f;
+
+static const char *kBrightFS =
+"#version 330\n"
+"in vec2 fragTexCoord;\n"
+"out vec4 finalColor;\n"
+"uniform sampler2D texture0;\n"
+"uniform float threshold;\n"
+"void main()\n"
+"{\n"
+"    vec3 c = texture(texture0, fragTexCoord).rgb;\n"
+"    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));\n"
+"    float k = clamp((l - threshold) / max(1.0 - threshold, 0.001), 0.0, 1.0);\n"
+"    finalColor = vec4(c * k * k, 1.0);\n"
+"}\n";
+
+static const char *kBlurFS =
+"#version 330\n"
+"in vec2 fragTexCoord;\n"
+"out vec4 finalColor;\n"
+"uniform sampler2D texture0;\n"
+"uniform vec2 dir;\n"
+"uniform vec2 texelSize;\n"
+"void main()\n"
+"{\n"
+"    float w[5] = float[](0.227027, 0.194594, 0.121621, 0.054054, 0.016216);\n"
+"    vec3 sum = texture(texture0, fragTexCoord).rgb * w[0];\n"
+"    for (int i = 1; i < 5; i++)\n"
+"    {\n"
+"        vec2 off = dir * texelSize * float(i) * 1.65;\n"
+"        sum += texture(texture0, fragTexCoord + off).rgb * w[i];\n"
+"        sum += texture(texture0, fragTexCoord - off).rgb * w[i];\n"
+"    }\n"
+"    finalColor = vec4(sum, 1.0);\n"
+"}\n";
+
+static const char *kCompositeFS =
+"#version 330\n"
+"in vec2 fragTexCoord;\n"
+"out vec4 finalColor;\n"
+"uniform sampler2D texture0;\n"
+"uniform sampler2D bloomTex;\n"
+"uniform float bloomAmount;\n"
+"uniform float postTime;\n"
+"uniform float vignetteAmount;\n"
+"uniform float aberration;\n"
+"vec3 aces(vec3 x)\n"
+"{\n"
+"    const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;\n"
+"    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);\n"
+"}\n"
+"void main()\n"
+"{\n"
+"    vec2 uv = fragTexCoord;\n"
+"    vec2 fromCentre = uv - vec2(0.5);\n"
+"    float r2 = dot(fromCentre, fromCentre);\n"
+"\n"
+"    // lens fringing, strongest at the edges\n"
+"    vec2 shift = fromCentre * aberration * r2;\n"
+"    vec3 scene;\n"
+"    scene.r = texture(texture0, clamp(uv + shift, vec2(0.0), vec2(1.0))).r;\n"
+"    scene.g = texture(texture0, uv).g;\n"
+"    scene.b = texture(texture0, clamp(uv - shift, vec2(0.0), vec2(1.0))).b;\n"
+"\n"
+"    vec3 bloom = texture(bloomTex, uv).rgb;\n"
+"    vec3 c = scene + bloom * bloomAmount;\n"
+"\n"
+"    // the scene pass already fitted the range - just shape contrast here\n"
+"    c = clamp(c, 0.0, 1.0);\n"
+"    c = c * c * (3.0 - 2.0 * c) * 0.35 + c * 0.65;\n"
+"\n"
+"    // cool the shadows, warm the highlights\n"
+"    float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));\n"
+"    c = mix(c * vec3(0.88, 0.95, 1.12), c * vec3(1.07, 1.01, 0.90), smoothstep(0.25, 0.85, luma));\n"
+"    c = mix(vec3(luma), c, 1.14);\n"
+"\n"
+"    float vig = 1.0 - vignetteAmount * smoothstep(0.15, 0.75, r2);\n"
+"    c *= vig;\n"
+"\n"
+"    float grain = fract(sin(dot(uv * vec2(1.0 + postTime * 0.0007, 1.0), vec2(12.9898, 78.233))) * 43758.5453);\n"
+"    c += (grain - 0.5) * 0.022;\n"
+"\n"
+"    finalColor = vec4(clamp(c, 0.0, 1.0), 1.0);\n"
+"}\n";
+
+void rnd_set_wetness(float amount)
+{
+    if (amount == g_wetness_current) return;
+    g_wetness_current = amount;
+    SetShaderValue(g_shader, u_wetness, &amount, SHADER_UNIFORM_FLOAT);
+}
+
+Camera3D rnd_mirror_camera(Camera3D cam)
+{
+    Camera3D m = cam;
+    m.position.y = -cam.position.y;
+    m.target.y   = -cam.target.y;
+    m.up = (Vector3){ 0.0f, 1.0f, 0.0f };
+    return m;
+}
+
+void rnd_post_init(int w, int h)
+{
+    if (g_post_ready) rnd_post_shutdown();
+
+    g_post_w = w; g_post_h = h;
+    g_scene  = LoadRenderTexture(w, h);
+    g_refl   = LoadRenderTexture(w / 2, h / 2);
+    g_bloomA = LoadRenderTexture(w / 4, h / 4);
+    g_bloomB = LoadRenderTexture(w / 4, h / 4);
+
+    SetTextureFilter(g_scene.texture, TEXTURE_FILTER_BILINEAR);
+    SetTextureFilter(g_refl.texture, TEXTURE_FILTER_BILINEAR);
+    SetTextureFilter(g_bloomA.texture, TEXTURE_FILTER_BILINEAR);
+    SetTextureFilter(g_bloomB.texture, TEXTURE_FILTER_BILINEAR);
+
+    g_bright    = LoadShaderFromMemory(NULL, kBrightFS);
+    g_blur      = LoadShaderFromMemory(NULL, kBlurFS);
+    g_composite = LoadShaderFromMemory(NULL, kCompositeFS);
+
+    ub_threshold = GetShaderLocation(g_bright, "threshold");
+    ubl_dir      = GetShaderLocation(g_blur, "dir");
+    ubl_texel    = GetShaderLocation(g_blur, "texelSize");
+    uc_bloom     = GetShaderLocation(g_composite, "bloomAmount");
+    uc_time      = GetShaderLocation(g_composite, "postTime");
+    uc_vig       = GetShaderLocation(g_composite, "vignetteAmount");
+    uc_ab        = GetShaderLocation(g_composite, "aberration");
+
+    Vector2 screen = { (float)w, (float)h };
+    SetShaderValue(g_shader, u_screen, &screen, SHADER_UNIFORM_VEC2);
+    g_post_ready = 1;
+}
+
+void rnd_post_shutdown(void)
+{
+    if (!g_post_ready) return;
+    UnloadRenderTexture(g_scene);
+    UnloadRenderTexture(g_refl);
+    UnloadRenderTexture(g_bloomA);
+    UnloadRenderTexture(g_bloomB);
+    UnloadShader(g_bright);
+    UnloadShader(g_blur);
+    UnloadShader(g_composite);
+    g_post_ready = 0;
+}
+
+void rnd_reflect_begin(void)
+{
+    if (!g_post_ready) return;
+    BeginTextureMode(g_refl);
+    ClearBackground((Color){ 5, 6, 11, 255 });
+    rlDisableBackfaceCulling();     // mirroring flips the winding
+}
+
+void rnd_reflect_end(void)
+{
+    if (!g_post_ready) return;
+    rlEnableBackfaceCulling();
+    EndTextureMode();
+    SetShaderValueTexture(g_shader, u_reflect, g_refl.texture);
+}
+
+void rnd_post_begin(void)
+{
+    if (!g_post_ready) return;
+    BeginTextureMode(g_scene);
+}
+
+void rnd_post_present(float time)
+{
+    if (!g_post_ready) return;
+    EndTextureMode();
+
+    Rectangle src = { 0.0f, 0.0f, (float)g_scene.texture.width, -(float)g_scene.texture.height };
+    Rectangle quarter = { 0.0f, 0.0f, (float)g_bloomA.texture.width, -(float)g_bloomA.texture.height };
+
+    // bright pass, downsampled
+    float threshold = 0.55f;
+    BeginTextureMode(g_bloomA);
+    ClearBackground(BLANK);
+    BeginShaderMode(g_bright);
+    SetShaderValue(g_bright, ub_threshold, &threshold, SHADER_UNIFORM_FLOAT);
+    DrawTexturePro(g_scene.texture, src,
+                   (Rectangle){ 0, 0, (float)g_bloomA.texture.width, (float)g_bloomA.texture.height },
+                   (Vector2){ 0, 0 }, 0.0f, WHITE);
+    EndShaderMode();
+    EndTextureMode();
+
+    Vector2 texel = { 1.0f / (float)g_bloomA.texture.width, 1.0f / (float)g_bloomA.texture.height };
+    Vector2 horiz = { 1.0f, 0.0f }, vert = { 0.0f, 1.0f };
+
+    for (int pass = 0; pass < 2; pass++) {
+        BeginTextureMode(g_bloomB);
+        ClearBackground(BLANK);
+        BeginShaderMode(g_blur);
+        SetShaderValue(g_blur, ubl_dir, &horiz, SHADER_UNIFORM_VEC2);
+        SetShaderValue(g_blur, ubl_texel, &texel, SHADER_UNIFORM_VEC2);
+        DrawTexturePro(g_bloomA.texture, quarter,
+                       (Rectangle){ 0, 0, (float)g_bloomB.texture.width, (float)g_bloomB.texture.height },
+                       (Vector2){ 0, 0 }, 0.0f, WHITE);
+        EndShaderMode();
+        EndTextureMode();
+
+        BeginTextureMode(g_bloomA);
+        ClearBackground(BLANK);
+        BeginShaderMode(g_blur);
+        SetShaderValue(g_blur, ubl_dir, &vert, SHADER_UNIFORM_VEC2);
+        SetShaderValue(g_blur, ubl_texel, &texel, SHADER_UNIFORM_VEC2);
+        DrawTexturePro(g_bloomB.texture, quarter,
+                       (Rectangle){ 0, 0, (float)g_bloomA.texture.width, (float)g_bloomA.texture.height },
+                       (Vector2){ 0, 0 }, 0.0f, WHITE);
+        EndShaderMode();
+        EndTextureMode();
+    }
+
+    float bloom = 1.05f, vig = 0.34f, ab = 0.0030f;
+    BeginShaderMode(g_composite);
+    SetShaderValue(g_composite, uc_bloom, &bloom, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(g_composite, uc_time, &time, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(g_composite, uc_vig, &vig, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(g_composite, uc_ab, &ab, SHADER_UNIFORM_FLOAT);
+    SetShaderValueTexture(g_composite, GetShaderLocation(g_composite, "bloomTex"), g_bloomA.texture);
+    DrawTexturePro(g_scene.texture, src,
+                   (Rectangle){ 0, 0, (float)GetScreenWidth(), (float)GetScreenHeight() },
+                   (Vector2){ 0, 0 }, 0.0f, WHITE);
+    EndShaderMode();
 }

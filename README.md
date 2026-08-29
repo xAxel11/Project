@@ -56,23 +56,48 @@ Coleridge Bank and Mrs Calloway's office. Merged into one mesh per material,
 so the whole city is about six draw calls.
 
 **Lighting that carries the whole look.** One GLSL 3.30 forward pass doing
-normal-mapped Blinn-Phong with up to 24 point lights chosen per frame from
-every streetlight, neon sign, lit doorway and moving headlight in range,
-plus exponential fog, an emissive channel for lit windows and neon, and a
-filmic shoulder so nothing clips to flat white.
+normal-mapped Blinn-Phong with up to 24 point lights chosen per frame out of
+the couple of thousand in the city — every streetlight, neon sign, shop
+window, traffic signal and moving headlight — plus exponential fog, an
+emissive channel for lit glass and neon, and a filmic shoulder so nothing
+clips to flat white.
 
-**No art files.** Every texture is generated procedurally in `src/texgen.c` —
-asphalt with cracks and repair patches, brick in running bond with soot,
-rain-streaked concrete, office glass with individual lit windows, corrugated
-rusting metal, grass, marble, neon — each with a height field differentiated
-into a tangent-space normal map and a specular mask. They are baked into the
-wad at build time, not at startup.
+**Wet streets.** The city is rendered a second time mirrored about the ground
+plane into a half-resolution buffer, and the road shader samples it in screen
+space with a Fresnel term and a puddle mask taken from the asphalt's own
+specular channel. Neon and headlights smear down the tarmac where the water
+is, and not where it isn't.
 
-**Nine boxes and no keyframes.** Every person in the city is a procedural rig
-posed from one phase value: walk and run cycles, counter-swinging arms, an aim
-pose that tracks where the gun actually points, recoil, a collapse when they
-go down, and a seated pose in cars. Same for the vehicles, which are assembled
-from parts with steering front wheels and rolling tyres.
+**A post chain.** Bright-pass, two separable Gaussian blurs and a composite
+that adds bloom, shapes contrast, cools the shadows while warming the
+highlights, and finishes with vignette, film grain and a touch of lens
+fringing at the edges.
+
+**No art files.** All fifteen materials are generated procedurally in
+`src/texgen.c` at 384×384 — asphalt with cracks and repair patches, brick in
+running bond with soot, rain-streaked concrete, office glass with individual
+lit windows, plate-glass shopfronts with stock in silhouette, illuminated sign
+boards, striped awnings, corrugated rusting metal, grass, marble, neon in
+three colours — each with a height field differentiated into a tangent-space
+normal map and a specular mask. They are baked into the wad at build time,
+not at startup.
+
+**Streets, not car parks.** Buildings on a block's perimeter are pushed flush
+to the pavement, so every road is walled on both sides. Each street-facing
+wall is then dressed: a lit shopfront at ground level, an illuminated sign
+band above it in one of eight colours, awnings on about half, projecting neon,
+air-conditioning boxes up the brickwork, fire escapes zig-zagging the taller
+blocks, and bin bags and crates against the frontage. Kerbstones, traffic
+signals and streetlights finish the edge.
+
+**Articulated, and no keyframes.** Every person is a procedural rig with real
+joints — shoulder, elbow, wrist, hip, knee, ankle — posed from a single phase
+value: walk and run cycles with knees that bend on the back swing,
+counter-swinging arms, a two-handed aim pose that tracks where the gun points,
+recoil, a collapse when they go down, and a seated pose in cars. They have
+collars, jacket hems, hands and shoes. Cars are built the same way: stepped
+body over a lower sill, raked windscreen, pillars between inset side glass,
+bumpers, and wheels that stand proud of the arches, steer and roll.
 
 **A crew with opinions.** Rook and Dice follow you, take cover angles, pick
 their own targets and shout when they are hit. Both carry a loyalty value that

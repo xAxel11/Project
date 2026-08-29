@@ -6,7 +6,7 @@
 
 #include "raylib.h"
 
-#define MAX_SCENE_LIGHTS 512     // lights in the world
+#define MAX_SCENE_LIGHTS 3072     // lights in the world
 #define MAX_SHADER_LIGHTS 24     // lights uploaded per frame (nearest first)
 
 typedef struct {
@@ -35,6 +35,10 @@ void mb_quad(MeshBuilder *mb, Vector3 a, Vector3 b, Vector3 c, Vector3 d,
              Vector3 n, Vector3 tangent, float u0, float v0, float u1, float v1, Color col);
 // Axis aligned box. uv_scale is world units per texture repeat.
 void mb_box(MeshBuilder *mb, Vector3 centre, Vector3 size, float uv_scale, Color col, int skip_bottom);
+// Separate horizontal / vertical texture scales, for banners and shopfronts
+// that must fit the texture exactly in one axis and tile in the other.
+void mb_box_uv(MeshBuilder *mb, Vector3 centre, Vector3 size, float u_scale, float v_scale,
+               Color col, int skip_bottom);
 // Box rotated about Y - used for props and vehicle parts.
 void mb_box_yaw(MeshBuilder *mb, Vector3 centre, Vector3 size, float yaw, float uv_scale, Color col);
 Mesh mb_finish(MeshBuilder *mb);      // uploads to the GPU, frees the builder
@@ -57,5 +61,21 @@ int  rnd_lights_uploaded(void);
 
 // Screen space night sky. Call before BeginMode3D.
 void rnd_draw_sky(Camera3D cam, float time);
+
+// --------------------------------------------------------- wet ground + post
+// How mirror-like the surface about to be drawn is. Set per material batch.
+void rnd_set_wetness(float amount);
+
+// Planar reflection pass: render the city into a mirrored buffer, which the
+// ground shader then samples in screen space.
+Camera3D rnd_mirror_camera(Camera3D cam);
+void rnd_reflect_begin(void);
+void rnd_reflect_end(void);
+
+// Bloom, tonemap, vignette, grain. Scene renders into an offscreen buffer.
+void rnd_post_init(int w, int h);
+void rnd_post_shutdown(void);
+void rnd_post_begin(void);
+void rnd_post_present(float time);
 
 #endif // RENDER_H

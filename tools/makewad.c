@@ -185,33 +185,46 @@ static void push_mark(const char *name, int kind, float x, float z, float yaw)
 
 static float block_centre(int i){ return ((float)i - (float)(GRID - 1) * 0.5f) * BLOCK_SIZE; }
 
-// One ordinary city block: two to five boxes packed into the plot.
+// One ordinary city block. Buildings on the perimeter are pushed flush to the
+// pavement so the street is walled on both sides - that enclosure is most of
+// what makes a place feel like a city rather than a car park with towers.
 static void build_block(float cx, float cz)
 {
     float half = (BLOCK_SIZE - ROAD_WIDTH) * 0.5f - 5.0f;
     int cells = (frand() > 0.45f) ? 2 : 3;
     float cell = (half * 2.0f) / (float)cells;
+    float gap = 0.7f;
 
     for (int gz = 0; gz < cells; gz++) {
         for (int gx = 0; gx < cells; gx++) {
-            if (frand() > 0.86f) continue;                  // occasional gap / alley
-            float bx = cx - half + cell * ((float)gx + 0.5f);
-            float bz = cz - half + cell * ((float)gz + 0.5f);
-            float w = cell * frange(0.62f, 0.92f);
-            float d = cell * frange(0.62f, 0.92f);
-            float h = frange(9.0f, 34.0f);
-            if (frand() > 0.82f) h = frange(34.0f, 52.0f);  // the odd tower
+            int on_edge = (gx == 0 || gx == cells - 1 || gz == 0 || gz == cells - 1);
+            if (!on_edge && frand() > 0.55f) continue;      // courtyards behind the frontage
+            if (on_edge && frand() > 0.94f) continue;       // the occasional missing tooth
+
+            float x0 = cx - half + cell * (float)gx + gap;
+            float x1 = x0 + cell - gap * 2.0f;
+            float z0 = cz - half + cell * (float)gz + gap;
+            float z1 = z0 + cell - gap * 2.0f;
+
+            if (gx == 0)          x0 = cx - half;
+            if (gx == cells - 1)  x1 = cx + half;
+            if (gz == 0)          z0 = cz - half;
+            if (gz == cells - 1)  z1 = cz + half;
+
+            float bx = (x0 + x1) * 0.5f, bz = (z0 + z1) * 0.5f;
+            float w = x1 - x0, d = z1 - z0;
+
+            float h = frange(11.0f, 30.0f);
+            if (frand() > 0.80f) h = frange(30.0f, 54.0f);
+            if (!on_edge) h = frange(8.0f, 18.0f);
 
             int wall = TG_BRICK;
             float roll = frand();
-            if (roll > 0.68f) wall = TG_FACADE;
-            else if (roll > 0.40f) wall = TG_CONCRETE;
+            if (roll > 0.70f) wall = TG_FACADE;
+            else if (roll > 0.42f) wall = TG_CONCRETE;
             if (h > 30.0f && frand() > 0.35f) wall = TG_FACADE;
 
             push_building(bx, bz, w, d, h, wall, TG_ROOF, 0, 0.0f, 0.0f);
-
-            if (wall == TG_FACADE && frand() > 0.6f)
-                push_prop(bx, bz - d * 0.5f - 0.3f, 0.0f, PROP_NEON, (frand() > 0.5f) ? 0 : 1);
         }
     }
 }
@@ -359,7 +372,7 @@ int main(int argc, char **argv)
 
     printf("makewad: building %s\n", out);
 
-    const int SIZE = 256;
+    const int SIZE = 384;
     for (int k = 0; k < TG_COUNT; k++) {
         TexMaterial m = tg_build((TexKind)k, SIZE, 1000u + (unsigned)k * 137u);
         add_texture_lump(tg_lump_name((TexKind)k), &m.albedo, m.emissive);
